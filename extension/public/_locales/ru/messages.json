@@ -1,0 +1,9 @@
+{
+  "extensionName": {
+    "message": "Resensa — саммари YouTube",
+    "description": "Название расширения в браузере и магазинах."
+  },
+  "extensionDescription": {
+    "message": "Делайте саммари YouTube-видео через локальный Resensa Program и общайтесь с ними в чате."
+  }
+}

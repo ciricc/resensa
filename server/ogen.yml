@@ -1,0 +1,5 @@
+generator:
+  ignore_not_implemented:
+    - "complicated reference"
+    - "complex defaults"
+    - "all"

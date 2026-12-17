@@ -1,0 +1,10 @@
+.DS_Store
+node_modules/
+extension/dist/
+extension/dist-firefox/
+extension/dist-chrome-store/
+extension/web-ext-artifacts/
+extension/*.crx
+extension/*.xpi
+server/bin/
+*.tsbuildinfo

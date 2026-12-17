@@ -1,0 +1,16 @@
+services:
+  resensa:
+    build: .
+    image: resensa-server:latest
+    container_name: resensa-server
+    restart: unless-stopped
+    ports:
+      - "4315:4315"
+    environment:
+      RESENSA_HOST: "0.0.0.0"
+      RESENSA_NO_OPEN: "1"
+    volumes:
+      # Your existing Pi config and auth (~/.pi/agent)
+      - ${HOME}/.pi:/home/node/.pi
+      # Server data: config.json, sessions, workspaces
+      - ${HOME}/.resensa:/home/node/.resensa

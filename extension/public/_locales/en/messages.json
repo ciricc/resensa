@@ -1,0 +1,9 @@
+{
+  "extensionName": {
+    "message": "Resensa — YouTube summaries",
+    "description": "Extension name shown in the browser and stores."
+  },
+  "extensionDescription": {
+    "message": "Summarize YouTube videos with your local Resensa Program and chat about them."
+  }
+}

@@ -1,0 +1,530 @@
+openapi: 3.0.3
+info:
+  title: Resensa Program API
+  version: 1.0.0
+  description: |
+    Локальный API Program: настройки саммарайзера (пресеты, модель),
+    история бесед по видео (читается из сессий Harness) и стриминг ответов.
+servers:
+  - url: http://127.0.0.1:4315/api/v1
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      responses:
+        "200":
+          description: Program is alive
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+  /status:
+    get:
+      operationId: getStatus
+      responses:
+        "200":
+          description: Runtime status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Status"
+  /settings:
+    get:
+      operationId: getSettings
+      responses:
+        "200":
+          description: Current settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+    put:
+      operationId: updateSettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettingsUpdate"
+      responses:
+        "200":
+          description: Updated settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /presets:
+    get:
+      operationId: listPresets
+      responses:
+        "200":
+          description: All presets and the default preset id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PresetsResponse"
+    post:
+      operationId: createPreset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PresetInput"
+      responses:
+        "201":
+          description: Created preset
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Preset"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /presets/{id}:
+    put:
+      operationId: updatePreset
+      parameters:
+        - $ref: "#/components/parameters/PresetId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PresetInput"
+      responses:
+        "200":
+          description: Updated preset
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Preset"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: deletePreset
+      parameters:
+        - $ref: "#/components/parameters/PresetId"
+      responses:
+        "204":
+          description: Deleted
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /models:
+    get:
+      operationId: listModels
+      responses:
+        "200":
+          description: Models reported by the harness
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelsResponse"
+  /data/sessions:
+    delete:
+      operationId: wipeSessions
+      responses:
+        "200":
+          description: Sessions wiped
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WipeResult"
+  /videos/{videoId}/conversations:
+    get:
+      operationId: listConversations
+      parameters:
+        - $ref: "#/components/parameters/VideoId"
+      responses:
+        "200":
+          description: Conversations for this video (harness sessions)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationsResponse"
+    post:
+      operationId: createConversation
+      parameters:
+        - $ref: "#/components/parameters/VideoId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateConversationRequest"
+      responses:
+        "200":
+          description: SSE stream of summary tokens
+          content:
+            text/event-stream:
+              x-ogen-sse-event-shape: full
+              schema:
+                $ref: "#/components/schemas/SSEEvent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /videos/{videoId}/conversations/{id}:
+    get:
+      operationId: getConversation
+      parameters:
+        - $ref: "#/components/parameters/VideoId"
+        - $ref: "#/components/parameters/ConversationId"
+      responses:
+        "200":
+          description: Conversation messages
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: deleteConversation
+      parameters:
+        - $ref: "#/components/parameters/VideoId"
+        - $ref: "#/components/parameters/ConversationId"
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /videos/{videoId}/conversations/{id}/messages:
+    post:
+      operationId: postMessage
+      parameters:
+        - $ref: "#/components/parameters/VideoId"
+        - $ref: "#/components/parameters/ConversationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PostMessageRequest"
+      responses:
+        "200":
+          description: SSE stream of assistant tokens
+          content:
+            text/event-stream:
+              x-ogen-sse-event-shape: full
+              schema:
+                $ref: "#/components/schemas/SSEEvent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+components:
+  parameters:
+    VideoId:
+      name: videoId
+      in: path
+      required: true
+      schema:
+        type: string
+    PresetId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    ConversationId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+
+  responses:
+    BadRequest:
+      description: Bad request
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    InternalError:
+      description: Internal error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+    Health:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
+    Status:
+      type: object
+      required: [harnessAvailable, harnessVersion, harnessPath, port, dataDir, sessionsDir]
+      properties:
+        harnessAvailable:
+          type: boolean
+        harnessVersion:
+          type: string
+        harnessPath:
+          type: string
+        port:
+          type: integer
+        dataDir:
+          type: string
+        sessionsDir:
+          type: string
+    Settings:
+      type: object
+      required: [port, model, thinking, uiLanguage, harnessPath, dataDir, defaultPresetId]
+      properties:
+        port:
+          type: integer
+        model:
+          type: string
+        thinking:
+          type: string
+        uiLanguage:
+          type: string
+        harnessPath:
+          type: string
+        dataDir:
+          type: string
+        defaultPresetId:
+          type: string
+    SettingsUpdate:
+      type: object
+      properties:
+        port:
+          type: integer
+        model:
+          type: string
+        thinking:
+          type: string
+        uiLanguage:
+          type: string
+        harnessPath:
+          type: string
+        defaultPresetId:
+          type: string
+    Preset:
+      type: object
+      required: [id, name, prompt]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        prompt:
+          type: string
+    PresetInput:
+      type: object
+      required: [name, prompt]
+      properties:
+        name:
+          type: string
+        prompt:
+          type: string
+    PresetsResponse:
+      type: object
+      required: [presets, defaultPresetId]
+      properties:
+        presets:
+          type: array
+          items:
+            $ref: "#/components/schemas/Preset"
+        defaultPresetId:
+          type: string
+    Model:
+      type: object
+      required: [id, provider]
+      properties:
+        id:
+          type: string
+        provider:
+          type: string
+    ModelsResponse:
+      type: object
+      required: [models]
+      properties:
+        models:
+          type: array
+          items:
+            $ref: "#/components/schemas/Model"
+    WipeResult:
+      type: object
+      required: [deleted]
+      properties:
+        deleted:
+          type: integer
+    TranscriptSegment:
+      type: object
+      required: [startMs, text]
+      properties:
+        startMs:
+          type: integer
+        durationMs:
+          type: integer
+        text:
+          type: string
+    CreateConversationRequest:
+      type: object
+      required: [title, transcript]
+      properties:
+        title:
+          type: string
+        presetId:
+          type: string
+        question:
+          type: string
+        transcript:
+          type: array
+          items:
+            $ref: "#/components/schemas/TranscriptSegment"
+    PostMessageRequest:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+    ConversationInfo:
+      type: object
+      required: [id, title, createdAt]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        preview:
+          type: string
+    ConversationsResponse:
+      type: object
+      required: [conversations]
+      properties:
+        conversations:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConversationInfo"
+    Message:
+      type: object
+      required: [role, content]
+      properties:
+        role:
+          type: string
+          enum: [user, assistant]
+        content:
+          type: string
+    Conversation:
+      type: object
+      required: [id, title, createdAt, messages]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/Message"
+    SSEEvent:
+      oneOf:
+        - $ref: "#/components/schemas/SSEConversationEvent"
+        - $ref: "#/components/schemas/SSETokenEvent"
+        - $ref: "#/components/schemas/SSEDoneEvent"
+        - $ref: "#/components/schemas/SSEErrorEvent"
+      discriminator:
+        propertyName: event
+        mapping:
+          conversation: "#/components/schemas/SSEConversationEvent"
+          token: "#/components/schemas/SSETokenEvent"
+          done: "#/components/schemas/SSEDoneEvent"
+          error: "#/components/schemas/SSEErrorEvent"
+    SSEConversationEvent:
+      type: object
+      required: [event, data]
+      properties:
+        event:
+          type: string
+          enum: [conversation]
+        data:
+          $ref: "#/components/schemas/SSEConversationData"
+    SSEConversationData:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+    SSETokenEvent:
+      type: object
+      required: [event, data]
+      properties:
+        event:
+          type: string
+          enum: [token]
+        data:
+          $ref: "#/components/schemas/SSETokenData"
+    SSETokenData:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+    SSEDoneEvent:
+      type: object
+      required: [event, data]
+      properties:
+        event:
+          type: string
+          enum: [done]
+        data:
+          $ref: "#/components/schemas/SSEDoneData"
+    SSEDoneData:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+    SSEErrorEvent:
+      type: object
+      required: [event, data]
+      properties:
+        event:
+          type: string
+          enum: [error]
+        data:
+          $ref: "#/components/schemas/SSEErrorData"
+    SSEErrorData:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string

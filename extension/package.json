@@ -1,0 +1,47 @@
+{
+  "name": "resensa-extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:firefox": "BROWSER_TARGET=firefox vite",
+    "build": "tsc && vite build",
+    "build:firefox": "tsc && BROWSER_TARGET=firefox vite build",
+    "pack:firefox": "web-ext build -s dist-firefox -a web-ext-artifacts --overwrite-dest --filename=resensa-{version}.xpi",
+    "test:e2e": "node scripts/e2e.mjs",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@phosphor-icons/react": "^2.1.10",
+    "clsx": "^2.1.1",
+    "katex": "^0.16.45",
+    "lucide-react": "^0.562.0",
+    "mermaid": "^11.14.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-markdown": "^10.1.0",
+    "react-zoom-pan-pinch": "^4.0.3",
+    "rehype-katex": "^7.0.1",
+    "rehype-raw": "^7.0.0",
+    "rehype-sanitize": "^6.0.0",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
+    "tailwind-merge": "^3.4.0"
+  },
+  "devDependencies": {
+    "@crxjs/vite-plugin": "^2.0.0-beta.30",
+    "@tailwindcss/typography": "^0.5.19",
+    "@types/chrome": "^0.0.306",
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^4.3.0",
+    "autoprefixer": "^10.4.21",
+    "postcss": "^8.5.0",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.0",
+    "playwright": "^1.59.1",
+    "vite": "^5.4.0",
+    "web-ext": "^10.1.0"
+  }
+}

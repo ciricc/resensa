@@ -1,0 +1,9 @@
+node_modules/
+dist/
+dist-firefox/
+dist-chrome-store/
+web-ext-artifacts/
+*.crx
+*.xpi
+.DS_Store
+*.tsbuildinfo
