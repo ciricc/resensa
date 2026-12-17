@@ -21,7 +21,9 @@ function isPref(value: unknown): value is LanguagePref {
 function detectLocale(pref: LanguagePref): Locale {
   const raw =
     pref === "system"
-      ? chrome.i18n?.getUILanguage?.() || navigator.language || "en"
+      ? (typeof chrome !== "undefined" && chrome.i18n?.getUILanguage?.()) ||
+        navigator.language ||
+        "en"
       : pref;
   return raw.toLowerCase().startsWith("ru") ? "ru" : "en";
 }

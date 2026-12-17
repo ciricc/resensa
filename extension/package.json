@@ -10,7 +10,8 @@
     "build:firefox": "tsc && BROWSER_TARGET=firefox vite build",
     "pack:firefox": "web-ext build -s dist-firefox -a web-ext-artifacts --overwrite-dest --filename=resensa-{version}.xpi",
     "test:e2e": "node scripts/e2e.mjs",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "screenshot": "node scripts/screenshot.mjs"
   },
   "dependencies": {
     "@phosphor-icons/react": "^2.1.10",

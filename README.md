@@ -8,6 +8,10 @@
   Открытое расширение для YouTube: самэри и чат по любому видео — локально, без аккаунтов и подписок.
 </p>
 
+<p align="center">
+  <img src="./docs/screenshot.png" alt="Resensa widget on YouTube" width="100%" />
+</p>
+
 Resensa — это расширение для Chrome и Firefox, которое добавляет виджет под плеером YouTube. Оно берёт субтитры видео, отправляет их на ваш локальный **сервер**, а тот вызывает установленный у вас **Pi** (harness CLI) и возвращает потоком самэри и ответы на вопросы. Всё общение с моделью идёт через ваш собственный harness и ваши ключи/подписку — у Resensa нет облака, аккаунтов, оплаты и телеметрии.
 
 ## Возможности
@@ -164,6 +168,7 @@ docs/                   глоссарий и ADR
 cd extension
 pnpm install
 pnpm dev            # разработка с Vite
+pnpm screenshot     # перегенерировать docs/screenshot.png (mock YouTube + English UI)
 pnpm build          # сборка Chrome
 pnpm build:firefox  # сборка Firefox
 pnpm test:e2e       # e2e в headless Chromium
