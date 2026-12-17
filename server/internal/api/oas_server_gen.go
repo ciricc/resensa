@@ -24,6 +24,10 @@ type Handler interface {
 	//
 	// DELETE /presets/{id}
 	DeletePreset(ctx context.Context, params DeletePresetParams) (DeletePresetRes, error)
+	// GetAgentCapabilities implements getAgentCapabilities operation.
+	//
+	// GET /agent/capabilities
+	GetAgentCapabilities(ctx context.Context) (*AgentCapabilities, error)
 	// GetConversation implements getConversation operation.
 	//
 	// GET /videos/{videoId}/conversations/{id}

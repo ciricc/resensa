@@ -115,6 +115,16 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+  /agent/capabilities:
+    get:
+      operationId: getAgentCapabilities
+      responses:
+        "200":
+          description: Available skills and network MCP servers
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentCapabilities"
   /models:
     get:
       operationId: listModels
@@ -297,7 +307,7 @@ components:
           type: string
     Settings:
       type: object
-      required: [port, model, thinking, uiLanguage, harnessPath, dataDir, defaultPresetId]
+      required: [port, model, thinking, uiLanguage, skills, mcpServers, harnessPath, dataDir, defaultPresetId]
       properties:
         port:
           type: integer
@@ -307,6 +317,14 @@ components:
           type: string
         uiLanguage:
           type: string
+        skills:
+          type: array
+          items:
+            type: string
+        mcpServers:
+          type: array
+          items:
+            type: string
         harnessPath:
           type: string
         dataDir:
@@ -324,10 +342,50 @@ components:
           type: string
         uiLanguage:
           type: string
+        skills:
+          type: array
+          items:
+            type: string
+        mcpServers:
+          type: array
+          items:
+            type: string
         harnessPath:
           type: string
         defaultPresetId:
           type: string
+    SkillInfo:
+      type: object
+      required: [name, description]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        source:
+          type: string
+    McpServerInfo:
+      type: object
+      required: [name, url]
+      properties:
+        name:
+          type: string
+        url:
+          type: string
+        description:
+          type: string
+    AgentCapabilities:
+      type: object
+      required: [skills, mcpServers]
+      properties:
+        skills:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkillInfo"
+        mcpServers:
+          type: array
+          items:
+            $ref: "#/components/schemas/McpServerInfo"
     Preset:
       type: object
       required: [id, name, prompt]
@@ -429,6 +487,22 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ConversationInfo"
+    ToolCall:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        args:
+          type: string
+        isError:
+          type: boolean
+        durationMs:
+          type: integer
+        result:
+          type: string
     Message:
       type: object
       required: [role, content]
@@ -438,6 +512,10 @@ components:
           enum: [user, assistant]
         content:
           type: string
+        tools:
+          type: array
+          items:
+            $ref: "#/components/schemas/ToolCall"
     Conversation:
       type: object
       required: [id, title, createdAt, messages]
@@ -459,6 +537,7 @@ components:
         - $ref: "#/components/schemas/SSETokenEvent"
         - $ref: "#/components/schemas/SSEDoneEvent"
         - $ref: "#/components/schemas/SSEErrorEvent"
+        - $ref: "#/components/schemas/SSEToolEvent"
       discriminator:
         propertyName: event
         mapping:
@@ -466,6 +545,7 @@ components:
           token: "#/components/schemas/SSETokenEvent"
           done: "#/components/schemas/SSEDoneEvent"
           error: "#/components/schemas/SSEErrorEvent"
+          tool: "#/components/schemas/SSEToolEvent"
     SSEConversationEvent:
       type: object
       required: [event, data]
@@ -527,4 +607,32 @@ components:
         code:
           type: string
         message:
+          type: string
+    SSEToolEvent:
+      type: object
+      required: [event, data]
+      properties:
+        event:
+          type: string
+          enum: [tool]
+        data:
+          $ref: "#/components/schemas/SSEToolData"
+    SSEToolData:
+      type: object
+      required: [id, name, phase]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        phase:
+          type: string
+          enum: [start, end]
+        args:
+          type: string
+        isError:
+          type: boolean
+        durationMs:
+          type: integer
+        result:
           type: string

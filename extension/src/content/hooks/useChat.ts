@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, streamCreateConversation, streamPostMessage } from "@shared/api/client";
-import type { ChatMessage } from "@shared/api/types";
+import type { ChatMessage, ToolCallInfo } from "@shared/api/types";
 import { localizeError, t } from "@shared/i18n";
 import type { SSEHandlers, StreamHandle } from "@shared/api/sse";
 import { fetchTranscript } from "../transcript";
@@ -8,6 +8,7 @@ import { fetchTranscript } from "../transcript";
 export function useChat(videoId: string | null, onConversationChanged?: () => void) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [streamingTokens, setStreamingTokens] = useState("");
+  const [streamingTools, setStreamingTools] = useState<ToolCallInfo[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);
@@ -16,6 +17,7 @@ export function useChat(videoId: string | null, onConversationChanged?: () => vo
   const streamRef = useRef<StreamHandle | null>(null);
   const runIdRef = useRef(0);
   const streamingTokensRef = useRef("");
+  const streamingToolsRef = useRef<ToolCallInfo[]>([]);
   const conversationIdRef = useRef<string | null>(null);
   const onChangedRef = useRef(onConversationChanged);
   onChangedRef.current = onConversationChanged;
@@ -29,17 +31,27 @@ export function useChat(videoId: string | null, onConversationChanged?: () => vo
   const clearRunState = useCallback(() => {
     streamingTokensRef.current = "";
     setStreamingTokens("");
+    streamingToolsRef.current = [];
+    setStreamingTools([]);
     setIsStreaming(false);
     setError(null);
   }, []);
 
   const finishRun = useCallback(() => {
     const text = streamingTokensRef.current;
-    if (text) {
-      setMessages((prev) => [...prev, { role: "assistant", content: text }]);
+    const tools = streamingToolsRef.current;
+    if (text || tools.length > 0) {
+      setMessages((prev) => [
+        ...prev,
+        tools.length > 0
+          ? { role: "assistant", content: text, tools: [...tools] }
+          : { role: "assistant", content: text },
+      ]);
     }
     streamingTokensRef.current = "";
     setStreamingTokens("");
+    streamingToolsRef.current = [];
+    setStreamingTools([]);
     setIsStreaming(false);
     streamRef.current = null;
     onChangedRef.current?.();
@@ -62,6 +74,38 @@ export function useChat(videoId: string | null, onConversationChanged?: () => vo
               streamingTokensRef.current += chunk;
               setStreamingTokens(streamingTokensRef.current);
             }
+          } else if (type === "tool") {
+            const ev = data as {
+              id?: string;
+              name?: string;
+              phase?: string;
+              args?: string;
+              isError?: boolean;
+              durationMs?: number;
+              result?: string;
+            };
+            if (!ev?.id || !ev?.name) return;
+            const prev = streamingToolsRef.current;
+            const idx = prev.findIndex((tool) => tool.id === ev.id);
+            let next: ToolCallInfo;
+            if (ev.phase === "start") {
+              next = {
+                id: ev.id,
+                name: ev.name,
+                args: ev.args,
+              };
+            } else {
+              next = {
+                ...(idx >= 0 ? prev[idx] : { id: ev.id, name: ev.name }),
+                name: ev.name,
+                isError: ev.isError ?? false,
+                durationMs: ev.durationMs,
+                result: ev.result,
+              };
+            }
+            const updated = idx >= 0 ? prev.map((tool, i) => (i === idx ? next : tool)) : [...prev, next];
+            streamingToolsRef.current = updated;
+            setStreamingTools(updated);
           } else if (type === "error") {
             const raw = (data as { message?: string })?.message;
             setError(raw ? localizeError(raw) : t("errors.requestFailed"));
@@ -114,11 +158,19 @@ export function useChat(videoId: string | null, onConversationChanged?: () => vo
   const cancel = useCallback(() => {
     stopActive();
     const partial = streamingTokensRef.current;
-    if (partial) {
-      setMessages((prev) => [...prev, { role: "assistant", content: partial }]);
+    const tools = streamingToolsRef.current;
+    if (partial || tools.length > 0) {
+      setMessages((prev) => [
+        ...prev,
+        tools.length > 0
+          ? { role: "assistant", content: partial, tools: [...tools] }
+          : { role: "assistant", content: partial },
+      ]);
     }
     streamingTokensRef.current = "";
     setStreamingTokens("");
+    streamingToolsRef.current = [];
+    setStreamingTools([]);
     setIsStreaming(false);
   }, [stopActive]);
 
@@ -132,7 +184,13 @@ export function useChat(videoId: string | null, onConversationChanged?: () => vo
         conversationIdRef.current = conv.id;
         setConversationId(conv.id);
         setTitle(conv.title);
-        setMessages(conv.messages.map((m) => ({ role: m.role, content: m.content })));
+        setMessages(
+          conv.messages.map((m) => ({
+            role: m.role,
+            content: m.content,
+            ...(m.tools && m.tools.length > 0 ? { tools: m.tools } : {}),
+          }))
+        );
       } catch (err) {
         setError(err instanceof Error ? err.message : t("errors.loadConversation"));
       }
@@ -222,6 +280,7 @@ export function useChat(videoId: string | null, onConversationChanged?: () => vo
   return {
     messages,
     streamingTokens,
+    streamingTools,
     isStreaming,
     error,
     conversationId,

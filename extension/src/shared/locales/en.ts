@@ -106,7 +106,11 @@ export const en = {
   "mmd.selected_few": "{{count}} selected",
   "mmd.selected_many": "{{count}} selected",
   "mmd.selected_other": "{{count}} selected",
-  "mmd.jumpTo": "Jump to {{time}}",
+  "tools.skillRead": "Read skill",
+  "tools.arguments": "Arguments",
+  "tools.result": "Result",
+  "tools.error": "Error",
+    "mmd.jumpTo": "Jump to {{time}}",
 } as const;
 
 export type MessageKey = keyof typeof en;

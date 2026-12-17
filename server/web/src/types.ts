@@ -28,6 +28,8 @@ export interface ProgramSettings {
   model: string;
   thinking: string;
   uiLanguage: string;
+  skills: string[];
+  mcpServers: string[];
   harnessPath: string;
   dataDir: string;
   defaultPresetId: string;
@@ -38,6 +40,8 @@ export interface SettingsUpdate {
   model?: string;
   thinking?: string;
   uiLanguage?: string;
+  skills?: string[];
+  mcpServers?: string[];
   harnessPath?: string;
   defaultPresetId?: string;
 }
@@ -53,4 +57,21 @@ export interface ModelsResponse {
 
 export interface WipeResult {
   deleted: number;
+}
+
+export interface SkillInfo {
+  name: string;
+  description: string;
+  source?: string;
+}
+
+export interface McpServerInfo {
+  name: string;
+  url: string;
+  description?: string;
+}
+
+export interface AgentCapabilities {
+  skills: SkillInfo[];
+  mcpServers: McpServerInfo[];
 }

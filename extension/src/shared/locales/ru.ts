@@ -101,5 +101,9 @@ export const ru: Record<MessageKey, string> = {
   "mmd.selected_few": "Выбрано: {{count}}",
   "mmd.selected_many": "Выбрано: {{count}}",
   "mmd.selected_other": "Выбрано: {{count}}",
-  "mmd.jumpTo": "Перейти к {{time}}",
+  "tools.skillRead": "Чтение скилла",
+  "tools.arguments": "Аргументы",
+  "tools.result": "Результат",
+  "tools.error": "Ошибка",
+    "mmd.jumpTo": "Перейти к {{time}}",
 };

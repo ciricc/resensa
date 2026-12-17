@@ -41,6 +41,13 @@ func (UnimplementedHandler) DeletePreset(ctx context.Context, params DeletePrese
 	return r, ht.ErrNotImplemented
 }
 
+// GetAgentCapabilities implements getAgentCapabilities operation.
+//
+// GET /agent/capabilities
+func (UnimplementedHandler) GetAgentCapabilities(ctx context.Context) (r *AgentCapabilities, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // GetConversation implements getConversation operation.
 //
 // GET /videos/{videoId}/conversations/{id}

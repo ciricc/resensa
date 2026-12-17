@@ -16,6 +16,32 @@ import (
 	"github.com/ogen-go/ogen/sse"
 )
 
+// Ref: #/components/schemas/AgentCapabilities
+type AgentCapabilities struct {
+	Skills     []SkillInfo     `json:"skills"`
+	McpServers []McpServerInfo `json:"mcpServers"`
+}
+
+// GetSkills returns the value of Skills.
+func (s *AgentCapabilities) GetSkills() []SkillInfo {
+	return s.Skills
+}
+
+// GetMcpServers returns the value of McpServers.
+func (s *AgentCapabilities) GetMcpServers() []McpServerInfo {
+	return s.McpServers
+}
+
+// SetSkills sets the value of Skills.
+func (s *AgentCapabilities) SetSkills(val []SkillInfo) {
+	s.Skills = val
+}
+
+// SetMcpServers sets the value of McpServers.
+func (s *AgentCapabilities) SetMcpServers(val []McpServerInfo) {
+	s.McpServers = val
+}
+
 // Ref: #/components/schemas/Conversation
 type Conversation struct {
 	ID        string    `json:"id"`
@@ -376,6 +402,8 @@ func (s *CreateConversationOK) decodeEvent(raw sse.Event,
 		e.Raw([]byte(raw.Data))
 	case "error":
 		e.Raw([]byte(raw.Data))
+	case "tool":
+		e.Raw([]byte(raw.Data))
 	default:
 		if jx.Valid([]byte(raw.Data)) {
 			e.Raw([]byte(raw.Data))
@@ -529,10 +557,48 @@ func (s *Health) SetOk(val bool) {
 	s.Ok = val
 }
 
+// Ref: #/components/schemas/McpServerInfo
+type McpServerInfo struct {
+	Name        string    `json:"name"`
+	URL         string    `json:"url"`
+	Description OptString `json:"description"`
+}
+
+// GetName returns the value of Name.
+func (s *McpServerInfo) GetName() string {
+	return s.Name
+}
+
+// GetURL returns the value of URL.
+func (s *McpServerInfo) GetURL() string {
+	return s.URL
+}
+
+// GetDescription returns the value of Description.
+func (s *McpServerInfo) GetDescription() OptString {
+	return s.Description
+}
+
+// SetName sets the value of Name.
+func (s *McpServerInfo) SetName(val string) {
+	s.Name = val
+}
+
+// SetURL sets the value of URL.
+func (s *McpServerInfo) SetURL(val string) {
+	s.URL = val
+}
+
+// SetDescription sets the value of Description.
+func (s *McpServerInfo) SetDescription(val OptString) {
+	s.Description = val
+}
+
 // Ref: #/components/schemas/Message
 type Message struct {
 	Role    MessageRole `json:"role"`
 	Content string      `json:"content"`
+	Tools   []ToolCall  `json:"tools"`
 }
 
 // GetRole returns the value of Role.
@@ -545,6 +611,11 @@ func (s *Message) GetContent() string {
 	return s.Content
 }
 
+// GetTools returns the value of Tools.
+func (s *Message) GetTools() []ToolCall {
+	return s.Tools
+}
+
 // SetRole sets the value of Role.
 func (s *Message) SetRole(val MessageRole) {
 	s.Role = val
@@ -553,6 +624,11 @@ func (s *Message) SetRole(val MessageRole) {
 // SetContent sets the value of Content.
 func (s *Message) SetContent(val string) {
 	s.Content = val
+}
+
+// SetTools sets the value of Tools.
+func (s *Message) SetTools(val []ToolCall) {
+	s.Tools = val
 }
 
 type MessageRole string
@@ -635,6 +711,52 @@ func (s *ModelsResponse) GetModels() []Model {
 // SetModels sets the value of Models.
 func (s *ModelsResponse) SetModels(val []Model) {
 	s.Models = val
+}
+
+// NewOptBool returns new OptBool with value set to v.
+func NewOptBool(v bool) OptBool {
+	return OptBool{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptBool is optional bool.
+type OptBool struct {
+	Value bool
+	Set   bool
+}
+
+// IsSet returns true if OptBool was set.
+func (o OptBool) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptBool) Reset() {
+	var v bool
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptBool) SetTo(v bool) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptBool) Get() (v bool, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptBool) Or(d bool) bool {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
 }
 
 // NewOptInt returns new OptInt with value set to v.
@@ -975,6 +1097,8 @@ func (s *PostMessageOK) decodeEvent(raw sse.Event,
 	case "done":
 		e.Raw([]byte(raw.Data))
 	case "error":
+		e.Raw([]byte(raw.Data))
+	case "tool":
 		e.Raw([]byte(raw.Data))
 	default:
 		if jx.Valid([]byte(raw.Data)) {
@@ -1435,6 +1559,7 @@ type SSEEvent struct {
 	SSETokenEvent        SSETokenEvent
 	SSEDoneEvent         SSEDoneEvent
 	SSEErrorEvent        SSEErrorEvent
+	SSEToolEvent         SSEToolEvent
 }
 
 // SSEEventType is oneOf type of SSEEvent.
@@ -1446,6 +1571,7 @@ const (
 	SSETokenEventSSEEvent        SSEEventType = "token"
 	SSEDoneEventSSEEvent         SSEEventType = "done"
 	SSEErrorEventSSEEvent        SSEEventType = "error"
+	SSEToolEventSSEEvent         SSEEventType = "tool"
 )
 
 // IsSSEConversationEvent reports whether SSEEvent is SSEConversationEvent.
@@ -1459,6 +1585,9 @@ func (s SSEEvent) IsSSEDoneEvent() bool { return s.Type == SSEDoneEventSSEEvent 
 
 // IsSSEErrorEvent reports whether SSEEvent is SSEErrorEvent.
 func (s SSEEvent) IsSSEErrorEvent() bool { return s.Type == SSEErrorEventSSEEvent }
+
+// IsSSEToolEvent reports whether SSEEvent is SSEToolEvent.
+func (s SSEEvent) IsSSEToolEvent() bool { return s.Type == SSEToolEventSSEEvent }
 
 // SetSSEConversationEvent sets SSEEvent to SSEConversationEvent.
 func (s *SSEEvent) SetSSEConversationEvent(v SSEConversationEvent) {
@@ -1541,6 +1670,27 @@ func (s SSEEvent) GetSSEErrorEvent() (v SSEErrorEvent, ok bool) {
 func NewSSEErrorEventSSEEvent(v SSEErrorEvent) SSEEvent {
 	var s SSEEvent
 	s.SetSSEErrorEvent(v)
+	return s
+}
+
+// SetSSEToolEvent sets SSEEvent to SSEToolEvent.
+func (s *SSEEvent) SetSSEToolEvent(v SSEToolEvent) {
+	s.Type = SSEToolEventSSEEvent
+	s.SSEToolEvent = v
+}
+
+// GetSSEToolEvent returns SSEToolEvent and true boolean if SSEEvent is SSEToolEvent.
+func (s SSEEvent) GetSSEToolEvent() (v SSEToolEvent, ok bool) {
+	if !s.IsSSEToolEvent() {
+		return v, false
+	}
+	return s.SSEToolEvent, true
+}
+
+// NewSSEToolEventSSEEvent returns new SSEEvent from SSEToolEvent.
+func NewSSEToolEventSSEEvent(v SSEToolEvent) SSEEvent {
+	var s SSEEvent
+	s.SetSSEToolEvent(v)
 	return s
 }
 
@@ -1641,15 +1791,221 @@ func (s *SSETokenEventEvent) UnmarshalText(data []byte) error {
 	}
 }
 
+// Ref: #/components/schemas/SSEToolData
+type SSEToolData struct {
+	ID         string           `json:"id"`
+	Name       string           `json:"name"`
+	Phase      SSEToolDataPhase `json:"phase"`
+	Args       OptString        `json:"args"`
+	IsError    OptBool          `json:"isError"`
+	DurationMs OptInt           `json:"durationMs"`
+	Result     OptString        `json:"result"`
+}
+
+// GetID returns the value of ID.
+func (s *SSEToolData) GetID() string {
+	return s.ID
+}
+
+// GetName returns the value of Name.
+func (s *SSEToolData) GetName() string {
+	return s.Name
+}
+
+// GetPhase returns the value of Phase.
+func (s *SSEToolData) GetPhase() SSEToolDataPhase {
+	return s.Phase
+}
+
+// GetArgs returns the value of Args.
+func (s *SSEToolData) GetArgs() OptString {
+	return s.Args
+}
+
+// GetIsError returns the value of IsError.
+func (s *SSEToolData) GetIsError() OptBool {
+	return s.IsError
+}
+
+// GetDurationMs returns the value of DurationMs.
+func (s *SSEToolData) GetDurationMs() OptInt {
+	return s.DurationMs
+}
+
+// GetResult returns the value of Result.
+func (s *SSEToolData) GetResult() OptString {
+	return s.Result
+}
+
+// SetID sets the value of ID.
+func (s *SSEToolData) SetID(val string) {
+	s.ID = val
+}
+
+// SetName sets the value of Name.
+func (s *SSEToolData) SetName(val string) {
+	s.Name = val
+}
+
+// SetPhase sets the value of Phase.
+func (s *SSEToolData) SetPhase(val SSEToolDataPhase) {
+	s.Phase = val
+}
+
+// SetArgs sets the value of Args.
+func (s *SSEToolData) SetArgs(val OptString) {
+	s.Args = val
+}
+
+// SetIsError sets the value of IsError.
+func (s *SSEToolData) SetIsError(val OptBool) {
+	s.IsError = val
+}
+
+// SetDurationMs sets the value of DurationMs.
+func (s *SSEToolData) SetDurationMs(val OptInt) {
+	s.DurationMs = val
+}
+
+// SetResult sets the value of Result.
+func (s *SSEToolData) SetResult(val OptString) {
+	s.Result = val
+}
+
+type SSEToolDataPhase string
+
+const (
+	SSEToolDataPhaseStart SSEToolDataPhase = "start"
+	SSEToolDataPhaseEnd   SSEToolDataPhase = "end"
+)
+
+// AllValues returns all SSEToolDataPhase values.
+func (SSEToolDataPhase) AllValues() []SSEToolDataPhase {
+	return []SSEToolDataPhase{
+		SSEToolDataPhaseStart,
+		SSEToolDataPhaseEnd,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s SSEToolDataPhase) MarshalText() ([]byte, error) {
+	switch s {
+	case SSEToolDataPhaseStart:
+		return []byte(s), nil
+	case SSEToolDataPhaseEnd:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *SSEToolDataPhase) UnmarshalText(data []byte) error {
+	switch SSEToolDataPhase(data) {
+	case SSEToolDataPhaseStart:
+		*s = SSEToolDataPhaseStart
+		return nil
+	case SSEToolDataPhaseEnd:
+		*s = SSEToolDataPhaseEnd
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+// Ref: #/components/schemas/SSEToolEvent
+type SSEToolEvent struct {
+	Event SSEToolEventEvent `json:"event"`
+	Data  SSEToolData       `json:"data"`
+	ID    string            `json:"id"`
+	Retry OptInt            `json:"retry"`
+}
+
+// GetEvent returns the value of Event.
+func (s *SSEToolEvent) GetEvent() SSEToolEventEvent {
+	return s.Event
+}
+
+// GetData returns the value of Data.
+func (s *SSEToolEvent) GetData() SSEToolData {
+	return s.Data
+}
+
+// GetID returns the value of ID.
+func (s *SSEToolEvent) GetID() string {
+	return s.ID
+}
+
+// GetRetry returns the value of Retry.
+func (s *SSEToolEvent) GetRetry() OptInt {
+	return s.Retry
+}
+
+// SetEvent sets the value of Event.
+func (s *SSEToolEvent) SetEvent(val SSEToolEventEvent) {
+	s.Event = val
+}
+
+// SetData sets the value of Data.
+func (s *SSEToolEvent) SetData(val SSEToolData) {
+	s.Data = val
+}
+
+// SetID sets the value of ID.
+func (s *SSEToolEvent) SetID(val string) {
+	s.ID = val
+}
+
+// SetRetry sets the value of Retry.
+func (s *SSEToolEvent) SetRetry(val OptInt) {
+	s.Retry = val
+}
+
+type SSEToolEventEvent string
+
+const (
+	SSEToolEventEventTool SSEToolEventEvent = "tool"
+)
+
+// AllValues returns all SSEToolEventEvent values.
+func (SSEToolEventEvent) AllValues() []SSEToolEventEvent {
+	return []SSEToolEventEvent{
+		SSEToolEventEventTool,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s SSEToolEventEvent) MarshalText() ([]byte, error) {
+	switch s {
+	case SSEToolEventEventTool:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *SSEToolEventEvent) UnmarshalText(data []byte) error {
+	switch SSEToolEventEvent(data) {
+	case SSEToolEventEventTool:
+		*s = SSEToolEventEventTool
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
 // Ref: #/components/schemas/Settings
 type Settings struct {
-	Port            int    `json:"port"`
-	Model           string `json:"model"`
-	Thinking        string `json:"thinking"`
-	UiLanguage      string `json:"uiLanguage"`
-	HarnessPath     string `json:"harnessPath"`
-	DataDir         string `json:"dataDir"`
-	DefaultPresetId string `json:"defaultPresetId"`
+	Port            int      `json:"port"`
+	Model           string   `json:"model"`
+	Thinking        string   `json:"thinking"`
+	UiLanguage      string   `json:"uiLanguage"`
+	Skills          []string `json:"skills"`
+	McpServers      []string `json:"mcpServers"`
+	HarnessPath     string   `json:"harnessPath"`
+	DataDir         string   `json:"dataDir"`
+	DefaultPresetId string   `json:"defaultPresetId"`
 }
 
 // GetPort returns the value of Port.
@@ -1670,6 +2026,16 @@ func (s *Settings) GetThinking() string {
 // GetUiLanguage returns the value of UiLanguage.
 func (s *Settings) GetUiLanguage() string {
 	return s.UiLanguage
+}
+
+// GetSkills returns the value of Skills.
+func (s *Settings) GetSkills() []string {
+	return s.Skills
+}
+
+// GetMcpServers returns the value of McpServers.
+func (s *Settings) GetMcpServers() []string {
+	return s.McpServers
 }
 
 // GetHarnessPath returns the value of HarnessPath.
@@ -1707,6 +2073,16 @@ func (s *Settings) SetUiLanguage(val string) {
 	s.UiLanguage = val
 }
 
+// SetSkills sets the value of Skills.
+func (s *Settings) SetSkills(val []string) {
+	s.Skills = val
+}
+
+// SetMcpServers sets the value of McpServers.
+func (s *Settings) SetMcpServers(val []string) {
+	s.McpServers = val
+}
+
 // SetHarnessPath sets the value of HarnessPath.
 func (s *Settings) SetHarnessPath(val string) {
 	s.HarnessPath = val
@@ -1730,6 +2106,8 @@ type SettingsUpdate struct {
 	Model           OptString `json:"model"`
 	Thinking        OptString `json:"thinking"`
 	UiLanguage      OptString `json:"uiLanguage"`
+	Skills          []string  `json:"skills"`
+	McpServers      []string  `json:"mcpServers"`
 	HarnessPath     OptString `json:"harnessPath"`
 	DefaultPresetId OptString `json:"defaultPresetId"`
 }
@@ -1752,6 +2130,16 @@ func (s *SettingsUpdate) GetThinking() OptString {
 // GetUiLanguage returns the value of UiLanguage.
 func (s *SettingsUpdate) GetUiLanguage() OptString {
 	return s.UiLanguage
+}
+
+// GetSkills returns the value of Skills.
+func (s *SettingsUpdate) GetSkills() []string {
+	return s.Skills
+}
+
+// GetMcpServers returns the value of McpServers.
+func (s *SettingsUpdate) GetMcpServers() []string {
+	return s.McpServers
 }
 
 // GetHarnessPath returns the value of HarnessPath.
@@ -1784,6 +2172,16 @@ func (s *SettingsUpdate) SetUiLanguage(val OptString) {
 	s.UiLanguage = val
 }
 
+// SetSkills sets the value of Skills.
+func (s *SettingsUpdate) SetSkills(val []string) {
+	s.Skills = val
+}
+
+// SetMcpServers sets the value of McpServers.
+func (s *SettingsUpdate) SetMcpServers(val []string) {
+	s.McpServers = val
+}
+
 // SetHarnessPath sets the value of HarnessPath.
 func (s *SettingsUpdate) SetHarnessPath(val OptString) {
 	s.HarnessPath = val
@@ -1792,6 +2190,43 @@ func (s *SettingsUpdate) SetHarnessPath(val OptString) {
 // SetDefaultPresetId sets the value of DefaultPresetId.
 func (s *SettingsUpdate) SetDefaultPresetId(val OptString) {
 	s.DefaultPresetId = val
+}
+
+// Ref: #/components/schemas/SkillInfo
+type SkillInfo struct {
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	Source      OptString `json:"source"`
+}
+
+// GetName returns the value of Name.
+func (s *SkillInfo) GetName() string {
+	return s.Name
+}
+
+// GetDescription returns the value of Description.
+func (s *SkillInfo) GetDescription() string {
+	return s.Description
+}
+
+// GetSource returns the value of Source.
+func (s *SkillInfo) GetSource() OptString {
+	return s.Source
+}
+
+// SetName sets the value of Name.
+func (s *SkillInfo) SetName(val string) {
+	s.Name = val
+}
+
+// SetDescription sets the value of Description.
+func (s *SkillInfo) SetDescription(val string) {
+	s.Description = val
+}
+
+// SetSource sets the value of Source.
+func (s *SkillInfo) SetSource(val OptString) {
+	s.Source = val
 }
 
 // Ref: #/components/schemas/Status
@@ -1862,6 +2297,76 @@ func (s *Status) SetDataDir(val string) {
 // SetSessionsDir sets the value of SessionsDir.
 func (s *Status) SetSessionsDir(val string) {
 	s.SessionsDir = val
+}
+
+// Ref: #/components/schemas/ToolCall
+type ToolCall struct {
+	ID         string    `json:"id"`
+	Name       string    `json:"name"`
+	Args       OptString `json:"args"`
+	IsError    OptBool   `json:"isError"`
+	DurationMs OptInt    `json:"durationMs"`
+	Result     OptString `json:"result"`
+}
+
+// GetID returns the value of ID.
+func (s *ToolCall) GetID() string {
+	return s.ID
+}
+
+// GetName returns the value of Name.
+func (s *ToolCall) GetName() string {
+	return s.Name
+}
+
+// GetArgs returns the value of Args.
+func (s *ToolCall) GetArgs() OptString {
+	return s.Args
+}
+
+// GetIsError returns the value of IsError.
+func (s *ToolCall) GetIsError() OptBool {
+	return s.IsError
+}
+
+// GetDurationMs returns the value of DurationMs.
+func (s *ToolCall) GetDurationMs() OptInt {
+	return s.DurationMs
+}
+
+// GetResult returns the value of Result.
+func (s *ToolCall) GetResult() OptString {
+	return s.Result
+}
+
+// SetID sets the value of ID.
+func (s *ToolCall) SetID(val string) {
+	s.ID = val
+}
+
+// SetName sets the value of Name.
+func (s *ToolCall) SetName(val string) {
+	s.Name = val
+}
+
+// SetArgs sets the value of Args.
+func (s *ToolCall) SetArgs(val OptString) {
+	s.Args = val
+}
+
+// SetIsError sets the value of IsError.
+func (s *ToolCall) SetIsError(val OptBool) {
+	s.IsError = val
+}
+
+// SetDurationMs sets the value of DurationMs.
+func (s *ToolCall) SetDurationMs(val OptInt) {
+	s.DurationMs = val
+}
+
+// SetResult sets the value of Result.
+func (s *ToolCall) SetResult(val OptString) {
+	s.Result = val
 }
 
 // Ref: #/components/schemas/TranscriptSegment

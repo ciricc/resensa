@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"resensa-server/internal/agent"
 	"resensa-server/internal/api"
 	"resensa-server/internal/config"
 	"resensa-server/internal/harness"
@@ -48,6 +50,8 @@ func toAPISettings(cfg config.Config) *api.Settings {
 		Model:           cfg.Model,
 		Thinking:        cfg.Thinking,
 		UiLanguage:      cfg.UILanguage,
+		Skills:          copyNames(cfg.Skills),
+		McpServers:      copyNames(cfg.McpServers),
 		HarnessPath:     cfg.HarnessPath,
 		DataDir:         cfg.DataDir,
 		DefaultPresetId: cfg.DefaultPresetID,
@@ -100,6 +104,78 @@ func (s *Server) GetSettings(_ context.Context) (*api.Settings, error) {
 	return toAPISettings(s.store.Snapshot()), nil
 }
 
+func copyNames(values []string) []string {
+	out := make([]string, len(values))
+	copy(out, values)
+	return out
+}
+
+func cleanNames(values []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, v := range values {
+		v = strings.TrimSpace(v)
+		if v == "" || seen[v] {
+			continue
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	return out
+}
+
+func homeDir() string {
+	home, _ := os.UserHomeDir()
+	return home
+}
+
+func resolveSkills(cfg config.Config) []agent.Skill {
+	return agent.ResolveSkills(cfg.DataDir, homeDir(), cfg.Skills)
+}
+
+// formatSkillsSection renders enabled skills into the system prompt. The model
+// loads their instructions with the restricted skill_read tool.
+func formatSkillsSection(skills []agent.Skill) string {
+	if len(skills) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString(prompt.SkillsOpen + "\n")
+	b.WriteString("Enabled Agent Skills. When a task matches a skill's description, call skill_read with the skill's location to load its instructions before answering. Additional files inside the skill directory can also be read with skill_read.\n")
+	for _, sk := range skills {
+		loc := filepath.Join(sk.Path, "SKILL.md")
+		fmt.Fprintf(&b, "\n- name: %s\n  description: %s\n  location: %s\n", sk.Name, sk.Description, loc)
+	}
+	b.WriteString("\n" + prompt.SkillsClose)
+	return b.String()
+}
+
+func (s *Server) GetAgentCapabilities(_ context.Context) (*api.AgentCapabilities, error) {
+	cfg := s.store.Snapshot()
+	home := homeDir()
+	skills := agent.DiscoverSkills(cfg.DataDir, home)
+	mcpServers := agent.DiscoverMCP(home)
+	out := &api.AgentCapabilities{
+		Skills:     make([]api.SkillInfo, 0, len(skills)),
+		McpServers: make([]api.McpServerInfo, 0, len(mcpServers)),
+	}
+	for _, sk := range skills {
+		out.Skills = append(out.Skills, api.SkillInfo{
+			Name:        sk.Name,
+			Description: sk.Description,
+			Source:      api.NewOptString(sk.Source),
+		})
+	}
+	for _, srv := range mcpServers {
+		out.McpServers = append(out.McpServers, api.McpServerInfo{
+			Name:        srv.Name,
+			URL:         srv.URL,
+			Description: api.NewOptString(srv.Description),
+		})
+	}
+	return out, nil
+}
+
 func (s *Server) UpdateSettings(_ context.Context, req *api.SettingsUpdate) (api.UpdateSettingsRes, error) {
 	cfg, err := s.store.Update(func(c *config.Config) error {
 		if req.Port.IsSet() {
@@ -125,6 +201,12 @@ func (s *Server) UpdateSettings(_ context.Context, req *api.SettingsUpdate) (api
 				return fmt.Errorf("uiLanguage must be one of: %s", strings.Join(config.UILanguages, ", "))
 			}
 			c.UILanguage = lang
+		}
+		if req.Skills != nil {
+			c.Skills = cleanNames(req.Skills)
+		}
+		if req.McpServers != nil {
+			c.McpServers = cleanNames(req.McpServers)
 		}
 		if req.HarnessPath.IsSet() {
 			hp := strings.TrimSpace(req.HarnessPath.Value)
@@ -317,6 +399,53 @@ func errorEvent(code, message string) api.SSEEvent {
 	})
 }
 
+func toolEvent(phase api.SSEToolDataPhase, t *harness.ToolEvent) api.SSEEvent {
+	data := api.SSEToolData{
+		ID:    t.ID,
+		Name:  t.Name,
+		Phase: phase,
+	}
+	if t.Args != "" {
+		data.Args.SetTo(t.Args)
+	}
+	if phase == api.SSEToolDataPhaseEnd {
+		data.IsError.SetTo(t.IsError)
+		if t.DurationMs > 0 {
+			data.DurationMs.SetTo(t.DurationMs)
+		}
+		if t.Result != "" {
+			data.Result.SetTo(t.Result)
+		}
+	}
+	return api.NewSSEToolEventSSEEvent(api.SSEToolEvent{
+		Event: api.SSEToolEventEventTool,
+		Data:  data,
+	})
+}
+
+type sseSender interface {
+	Send(ctx context.Context, ev api.SSEEvent) error
+}
+
+func sendHarnessEvent(ctx context.Context, sender sseSender, ev harness.StreamEvent) error {
+	switch ev.Type {
+	case "text":
+		if ev.Text == "" {
+			return nil
+		}
+		return sender.Send(ctx, tokenEvent(ev.Text))
+	case "tool_start":
+		if ev.Tool != nil {
+			return sender.Send(ctx, toolEvent(api.SSEToolDataPhaseStart, ev.Tool))
+		}
+	case "tool_end":
+		if ev.Tool != nil {
+			return sender.Send(ctx, toolEvent(api.SSEToolDataPhaseEnd, ev.Tool))
+		}
+	}
+	return nil
+}
+
 func (s *Server) CreateConversation(_ context.Context, req *api.CreateConversationRequest, params api.CreateConversationParams) (api.CreateConversationRes, error) {
 	videoID := params.VideoId
 	if !videoIDRe.MatchString(videoID) {
@@ -339,7 +468,9 @@ func (s *Server) CreateConversation(_ context.Context, req *api.CreateConversati
 	for _, seg := range req.Transcript {
 		segments = append(segments, prompt.Segment{StartMs: seg.StartMs, Text: seg.Text})
 	}
-	systemPrompt := prompt.BuildSystemPrompt(preset.Prompt)
+	skills := resolveSkills(cfg)
+	toolsEnabled := len(skills) > 0 || len(cfg.McpServers) > 0
+	systemPrompt := prompt.BuildSystemPrompt(preset.Prompt, toolsEnabled, formatSkillsSection(skills))
 	firstPrompt := prompt.BuildCreatePrompt(title, segments, req.Question.Or(""))
 	sessionID := s.adapter().NewSessionID()
 	model := strings.TrimSpace(cfg.Model)
@@ -359,8 +490,10 @@ func (s *Server) CreateConversation(_ context.Context, req *api.CreateConversati
 				Prompt:       firstPrompt,
 				Model:        model,
 				Thinking:     thinking,
-			}, func(text string) error {
-				return sender.Send(ctx, tokenEvent(text))
+				Skills:       append([]string(nil), cfg.Skills...),
+				McpServers:   append([]string(nil), cfg.McpServers...),
+			}, func(ev harness.StreamEvent) error {
+				return sendHarnessEvent(ctx, sender, ev)
 			})
 			if err != nil {
 				if ctx.Err() != nil {
@@ -394,11 +527,13 @@ func (s *Server) PostMessage(_ context.Context, req *api.PostMessageRequest, par
 		return nil, err
 	}
 	cfg := s.store.Snapshot()
-	systemPrompt := prompt.EnsureSystemPrompt(session.SystemPrompt)
+	skills := resolveSkills(cfg)
+	toolsEnabled := len(skills) > 0 || len(cfg.McpServers) > 0
+	basePrompt := prompt.StripGuard(session.SystemPrompt)
 	if strings.TrimSpace(session.SystemPrompt) == "" {
-		p := defaultPreset(cfg)
-		systemPrompt = prompt.BuildSystemPrompt(p.Prompt)
+		basePrompt = defaultPreset(cfg).Prompt
 	}
+	systemPrompt := prompt.BuildSystemPrompt(basePrompt, toolsEnabled, formatSkillsSection(skills))
 	sessionID := params.ID
 	model := strings.TrimSpace(cfg.Model)
 	thinking := strings.TrimSpace(cfg.Thinking)
@@ -412,8 +547,10 @@ func (s *Server) PostMessage(_ context.Context, req *api.PostMessageRequest, par
 				Prompt:       text,
 				Model:        model,
 				Thinking:     thinking,
-			}, func(chunk string) error {
-				return sender.Send(ctx, tokenEvent(chunk))
+				Skills:       append([]string(nil), cfg.Skills...),
+				McpServers:   append([]string(nil), cfg.McpServers...),
+			}, func(ev harness.StreamEvent) error {
+				return sendHarnessEvent(ctx, sender, ev)
 			})
 			if err != nil {
 				if ctx.Err() != nil {
@@ -451,7 +588,25 @@ func (s *Server) GetConversation(_ context.Context, params api.GetConversationPa
 		if m.Role == "assistant" {
 			role = api.MessageRoleAssistant
 		}
-		msgs = append(msgs, api.Message{Role: role, Content: content})
+		msg := api.Message{Role: role, Content: content}
+		if len(m.Tools) > 0 {
+			msg.Tools = make([]api.ToolCall, 0, len(m.Tools))
+			for _, tc := range m.Tools {
+				item := api.ToolCall{ID: tc.ID, Name: tc.Name}
+				if tc.Args != "" {
+					item.Args.SetTo(tc.Args)
+				}
+				item.IsError.SetTo(tc.IsError)
+				if tc.DurationMs > 0 {
+					item.DurationMs.SetTo(tc.DurationMs)
+				}
+				if tc.Result != "" {
+					item.Result.SetTo(tc.Result)
+				}
+				msg.Tools = append(msg.Tools, item)
+			}
+		}
+		msgs = append(msgs, msg)
 	}
 	title := sess.Title
 	if title == "" {

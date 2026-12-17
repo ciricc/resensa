@@ -124,6 +124,8 @@ const mockServer = http.createServer(async (req, res) => {
       state.conversations.set(id, conv);
       return sse(res, [
         ["conversation", { id }],
+        ["tool", { id: "call-1", name: "mcp__brave_search_http__brave_web_search", phase: "start", args: '{"query":"e2e"}' }],
+        ["tool", { id: "call-1", name: "mcp__brave_search_http__brave_web_search", phase: "end", isError: false, durationMs: 42, result: "ok" }],
         ["token", { text: "FAKE " }],
         ["token", { text: "E2E SUMMARY" }],
         ["done", { id }],
@@ -235,6 +237,9 @@ try {
   const widgetText = await page.locator("#resensa-extension-root").innerText();
   if (widgetText.includes("Request failed") || !widgetText.includes("FAKE E2E SUMMARY")) {
     throw new Error(`widget did not render summary: ${widgetText.slice(0, 500)}`);
+  }
+  if (!widgetText.includes("brave_web_search")) {
+    throw new Error(`widget did not render tool call: ${widgetText.slice(0, 500)}`);
   }
 
   const transcript = state.lastTranscript;

@@ -72,6 +72,8 @@ type Config struct {
 	Model           string   `json:"model,omitempty"`
 	Thinking        string   `json:"thinking,omitempty"`
 	UILanguage      string   `json:"uiLanguage,omitempty"`
+	Skills          []string `json:"skills,omitempty"`
+	McpServers      []string `json:"mcpServers,omitempty"`
 	HarnessPath     string   `json:"harnessPath,omitempty"`
 	DefaultPresetID string   `json:"defaultPresetId"`
 	Presets         []Preset `json:"presets"`

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Database, Globe, SlidersHorizontal, Terminal } from "lucide-react";
 import { api, errMessage } from "./api";
-import type { Model, Preset, ProgramSettings, ProgramStatus } from "./types";
+import type { AgentCapabilities, Model, Preset, ProgramSettings, ProgramStatus } from "./types";
 import { PresetsScreen } from "./screens/PresetsScreen";
 import { HarnessScreen } from "./screens/HarnessScreen";
 import { DataScreen } from "./screens/DataScreen";
@@ -13,7 +13,6 @@ import { cn } from "./utils";
 
 type Tab = "presets" | "harness" | "data";
 const TABS: Tab[] = ["presets", "harness", "data"];
-
 function tabFromHash(): Tab {
   const h = window.location.hash.replace(/^#/, "");
   return (TABS as string[]).includes(h) ? (h as Tab) : "presets";
@@ -33,6 +32,7 @@ export function App() {
   const [defaultPresetId, setDefaultPresetId] = useState("");
   const [status, setStatus] = useState<ProgramStatus | null>(null);
   const [models, setModels] = useState<Model[]>([]);
+  const [capabilities, setCapabilities] = useState<AgentCapabilities>({ skills: [], mcpServers: [] });
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const [toast, setToast] = useState<{ message: string; error: boolean } | null>(null);
   const toastTimer = useRef<number | null>(null);
@@ -44,15 +44,17 @@ export function App() {
   }, []);
 
   const reload = useCallback(async () => {
-    const [settingsRes, presetsRes, statusRes] = await Promise.all([
+    const [settingsRes, presetsRes, statusRes, capabilitiesRes] = await Promise.all([
       api.getSettings(),
       api.getPresets(),
       api.getStatus(),
+      api.getCapabilities().catch(() => ({ skills: [], mcpServers: [] })),
     ]);
     setSettings(settingsRes);
     setPresets(presetsRes.presets ?? []);
     setDefaultPresetId(presetsRes.defaultPresetId ?? "");
     setStatus(statusRes);
+    setCapabilities(capabilitiesRes);
     api
       .getModels()
       .then((res) => setModels(res.models ?? []))
@@ -162,6 +164,7 @@ export function App() {
               settings={settings}
               status={status}
               models={models}
+              capabilities={capabilities}
               reload={reload}
               notify={notify}
             />

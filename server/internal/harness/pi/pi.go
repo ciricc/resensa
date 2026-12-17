@@ -2,10 +2,13 @@ package pi
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,8 +18,14 @@ import (
 
 	"github.com/google/uuid"
 
+	"resensa-server/internal/agent"
 	"resensa-server/internal/harness"
 )
+
+//go:embed resensa-tools.ts
+var toolsExtensionSource string
+
+const toolsExtensionName = "resensa-tools.ts"
 
 // Adapter invokes the Pi coding agent CLI as a headless harness.
 type Adapter struct {
@@ -159,14 +168,19 @@ func (a *Adapter) Stream(ctx context.Context, req harness.TurnRequest, emit harn
 	}
 	defer os.Remove(promptFile)
 
+	home, _ := os.UserHomeDir()
+	skills := agent.ResolveSkills(a.dataDir, home, req.Skills)
+	hasSkills := len(skills) > 0
+	mcpNames := uniqueNames(req.McpServers)
+	hasMCP := len(mcpNames) > 0
+	containerMode := inContainer()
+
 	args := []string{
 		"--print",
 		"--mode", "json",
-		"--no-tools",
 		"--no-extensions",
 		"--no-skills",
 		"--no-context-files",
-		"--no-mcp",
 		"--session-dir", sessionsDir,
 		"--session-id", req.SessionID,
 		"--system-prompt", promptFile,
@@ -181,8 +195,53 @@ func (a *Adapter) Stream(ctx context.Context, req harness.TurnRequest, emit harn
 		args = append(args, "--thinking", req.Thinking)
 	}
 
+	// Always trust the Program-managed empty .pi/APPEND_SYSTEM.md so the user's
+	// global Pi append-system instructions do not leak into Resensa prompts.
+	if err := writeWorkspaceAppendSystem(workDir); err != nil {
+		return err
+	}
+	args = append(args, "--approve")
+
+	var toolList []string
+	if hasSkills {
+		extPath, err := a.ensureToolsExtension()
+		if err != nil {
+			return err
+		}
+		args = append(args, "-e", extPath)
+		// Skills themselves are injected into the system prompt by Program;
+		// Pi's own skill discovery stays disabled and --skill is not passed.
+		toolList = append(toolList, "skill_read")
+	}
+	if hasMCP {
+		if err := writeWorkspaceMCPConfig(workDir, home, mcpNames, containerMode); err != nil {
+			return err
+		}
+		args = append(args, "-e", "builtin:mcp")
+		for _, name := range mcpNames {
+			toolList = append(toolList, mcpToolPattern(name))
+		}
+	} else {
+		removeWorkspaceMCPConfig(workDir)
+		args = append(args, "--no-mcp")
+	}
+	if len(toolList) > 0 {
+		args = append(args, "--tools", strings.Join(toolList, ","))
+	} else {
+		args = append(args, "--no-tools")
+	}
+
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = workDir
+	env := os.Environ()
+	if hasSkills {
+		roots := make([]string, 0, len(skills))
+		for _, sk := range skills {
+			roots = append(roots, sk.Path)
+		}
+		env = append(env, "RESENSA_SKILL_ROOTS="+strings.Join(roots, string(os.PathListSeparator)))
+	}
+	cmd.Env = env
 	cmd.Stdin = strings.NewReader(req.Prompt)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
@@ -220,7 +279,7 @@ func (a *Adapter) Stream(ctx context.Context, req harness.TurnRequest, emit harn
 		case "message_update":
 			if ev.AssistantMessageEvent != nil && ev.AssistantMessageEvent.Type == "text_delta" && ev.AssistantMessageEvent.Delta != "" {
 				streamed = true
-				if err := emit(ev.AssistantMessageEvent.Delta); err != nil {
+				if err := emit(harness.StreamEvent{Type: "text", Text: ev.AssistantMessageEvent.Delta}); err != nil {
 					kill()
 					return err
 				}
@@ -233,6 +292,41 @@ func (a *Adapter) Stream(ctx context.Context, req harness.TurnRequest, emit harn
 				txt := messageText(ev.Message.Content)
 				if !streamed && txt != "" {
 					fallback = txt
+				}
+			}
+		case "tool_execution_start":
+			if ev.ToolCallID != "" {
+				if err := emit(harness.StreamEvent{
+					Type: "tool_start",
+					Tool: &harness.ToolEvent{
+						ID:   ev.ToolCallID,
+						Name: ev.ToolName,
+						Args: compactArgs(ev.Args),
+					},
+				}); err != nil {
+					kill()
+					return err
+				}
+			}
+		case "tool_execution_end":
+			if ev.ToolCallID != "" {
+				dur := 0
+				if ev.DurationMs != nil {
+					dur = *ev.DurationMs
+				}
+				if err := emit(harness.StreamEvent{
+					Type: "tool_end",
+					Tool: &harness.ToolEvent{
+						ID:         ev.ToolCallID,
+						Name:       ev.ToolName,
+						IsError:    ev.IsError,
+						DurationMs: dur,
+						Result:     toolResultText(ev.Result),
+						Done:       true,
+					},
+				}); err != nil {
+					kill()
+					return err
 				}
 			}
 		}
@@ -252,7 +346,7 @@ func (a *Adapter) Stream(ctx context.Context, req harness.TurnRequest, emit harn
 		return cmdError(waitErr, stderr.String())
 	}
 	if !streamed && fallback != "" {
-		if err := emit(fallback); err != nil {
+		if err := emit(harness.StreamEvent{Type: "text", Text: fallback}); err != nil {
 			return err
 		}
 	}
@@ -263,6 +357,12 @@ type piEvent struct {
 	Type                  string            `json:"type"`
 	Message               *piMessage        `json:"message"`
 	AssistantMessageEvent *piAssistantEvent `json:"assistantMessageEvent"`
+	ToolCallID            string            `json:"toolCallId"`
+	ToolName              string            `json:"toolName"`
+	Args                  json.RawMessage   `json:"args"`
+	Result                json.RawMessage   `json:"result"`
+	IsError               bool              `json:"isError"`
+	DurationMs            *int              `json:"durationMs"`
 }
 
 type piAssistantEvent struct {
@@ -276,6 +376,9 @@ type piMessage struct {
 	StopReason   string            `json:"stopReason"`
 	ErrorMessage string            `json:"errorMessage"`
 	Sections     map[string]string `json:"sections"`
+	ToolCallID   string            `json:"toolCallId"`
+	ToolName     string            `json:"toolName"`
+	IsError      bool              `json:"isError"`
 }
 
 type rawEntry struct {
@@ -309,6 +412,88 @@ func messageText(raw json.RawMessage) string {
 		return strings.Join(parts, "")
 	}
 	return ""
+}
+
+// compactArgs returns a compact JSON string for tool arguments, truncated for
+// display.
+func compactArgs(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var buf bytes.Buffer
+	if err := json.Compact(&buf, raw); err != nil {
+		return truncate(strings.TrimSpace(string(raw)), 1000)
+	}
+	return truncate(buf.String(), 1000)
+}
+
+// toolResultText extracts plain text from a Pi tool result payload and
+// truncates it for UI display.
+func toolResultText(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var payload struct {
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+	}
+	if err := json.Unmarshal(raw, &payload); err == nil && len(payload.Content) > 0 {
+		var parts []string
+		for _, c := range payload.Content {
+			if c.Type == "text" && c.Text != "" {
+				parts = append(parts, c.Text)
+			}
+		}
+		return truncate(strings.TrimSpace(strings.Join(parts, "\n")), 2000)
+	}
+	var str string
+	if err := json.Unmarshal(raw, &str); err == nil {
+		return truncate(strings.TrimSpace(str), 2000)
+	}
+	return truncate(strings.TrimSpace(string(raw)), 2000)
+}
+
+// parseAssistantContent extracts text and tool calls from an assistant
+// message content array.
+func parseAssistantContent(raw json.RawMessage) (string, []harness.ToolCall) {
+	if len(raw) == 0 {
+		return "", nil
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		return s, nil
+	}
+	var blocks []struct {
+		Type      string          `json:"type"`
+		Text      string          `json:"text"`
+		ID        string          `json:"id"`
+		Name      string          `json:"name"`
+		Arguments json.RawMessage `json:"arguments"`
+	}
+	if err := json.Unmarshal(raw, &blocks); err != nil {
+		return "", nil
+	}
+	var texts []string
+	var tools []harness.ToolCall
+	for _, b := range blocks {
+		switch b.Type {
+		case "text":
+			if b.Text != "" {
+				texts = append(texts, b.Text)
+			}
+		case "toolCall":
+			if b.ID != "" || b.Name != "" {
+				tools = append(tools, harness.ToolCall{
+					ID:   b.ID,
+					Name: b.Name,
+					Args: compactArgs(b.Arguments),
+				})
+			}
+		}
+	}
+	return strings.Join(texts, ""), tools
 }
 
 func parseSessionFile(path string) (*harness.Session, error) {
@@ -390,6 +575,35 @@ func parseSessionFile(path string) (*harness.Session, error) {
 		}
 	}
 
+	type toolResult struct {
+		isError bool
+		result  string
+	}
+	toolResults := map[string]toolResult{}
+	var pendingTools []harness.ToolCall
+	resolveTools := func(calls []harness.ToolCall) []harness.ToolCall {
+		out := make([]harness.ToolCall, len(calls))
+		copy(out, calls)
+		for i := range out {
+			if res, ok := toolResults[out[i].ID]; ok {
+				out[i].IsError = res.isError
+				out[i].Result = res.result
+			}
+		}
+		return out
+	}
+	flushPendingTools := func() {
+		if len(pendingTools) == 0 {
+			return
+		}
+		sess.Messages = append(sess.Messages, harness.Message{
+			Role:    "assistant",
+			Content: "",
+			Tools:   resolveTools(pendingTools),
+		})
+		pendingTools = nil
+	}
+
 	for _, e := range chain {
 		if e.Type != "message" || e.Message == nil {
 			continue
@@ -403,13 +617,32 @@ func parseSessionFile(path string) (*harness.Session, error) {
 					sess.SystemPrompt = strings.TrimSpace(messageText(e.Message.Content))
 				}
 			}
-		case "user", "assistant":
+		case "user":
+			flushPendingTools()
 			txt := strings.TrimSpace(messageText(e.Message.Content))
 			if txt != "" {
-				sess.Messages = append(sess.Messages, harness.Message{Role: e.Message.Role, Content: txt})
+				sess.Messages = append(sess.Messages, harness.Message{Role: "user", Content: txt})
+			}
+		case "assistant":
+			txt, calls := parseAssistantContent(e.Message.Content)
+			txt = strings.TrimSpace(txt)
+			if txt == "" {
+				pendingTools = append(pendingTools, calls...)
+				continue
+			}
+			tools := resolveTools(append(pendingTools, calls...))
+			pendingTools = nil
+			sess.Messages = append(sess.Messages, harness.Message{Role: "assistant", Content: txt, Tools: tools})
+		case "toolResult":
+			if e.Message.ToolCallID != "" {
+				toolResults[e.Message.ToolCallID] = toolResult{
+					isError: e.Message.IsError,
+					result:  truncate(strings.TrimSpace(messageText(e.Message.Content)), 2000),
+				}
 			}
 		}
 	}
+	flushPendingTools()
 	return sess, nil
 }
 
@@ -541,4 +774,147 @@ func truncate(s string, max int) string {
 		return s
 	}
 	return string(r[:max]) + "…"
+}
+
+func uniqueNames(values []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, v := range values {
+		v = strings.TrimSpace(v)
+		if v == "" || seen[v] {
+			continue
+		}
+		// Pi MCP server names only allow letters, digits, "_" and "-".
+		if strings.ContainsAny(v, " \t\n/\\") {
+			continue
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	return out
+}
+
+func (a *Adapter) ensureToolsExtension() (string, error) {
+	dir := filepath.Join(a.dataDir, "extensions")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, toolsExtensionName)
+	if existing, err := os.ReadFile(path); err == nil && string(existing) == toolsExtensionSource {
+		return path, nil
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(toolsExtensionSource), 0o644); err != nil {
+		return "", err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// inContainer reports whether the server runs inside a container, where
+// host-localhost URLs must be mapped to the Docker host gateway.
+func inContainer() bool {
+	if os.Getenv("RESENSA_IN_CONTAINER") == "1" {
+		return true
+	}
+	_, err := os.Stat("/.dockerenv")
+	return err == nil
+}
+
+// writeWorkspaceMCPConfig creates a project-level Pi MCP override that enables
+// only the selected network servers (direct exposure) and disables the rest.
+// Selected entries are copied in full so localhost URLs can be rewritten to
+// host.docker.internal when running in a container.
+func writeWorkspaceMCPConfig(workDir, homeDir string, selected []string, containerMode bool) error {
+	selectedSet := map[string]bool{}
+	for _, name := range selected {
+		selectedSet[name] = true
+	}
+	entries := agent.MCPEntries(homeDir)
+	servers := map[string]map[string]any{}
+	for name, raw := range entries {
+		if !selectedSet[name] {
+			servers[name] = map[string]any{"enabled": false}
+			continue
+		}
+		var entry map[string]any
+		if err := json.Unmarshal(raw, &entry); err != nil {
+			continue
+		}
+		if containerMode {
+			rewriteLocalhostURL(entry)
+		}
+		entry["enabled"] = true
+		entry["exposure"] = "direct"
+		servers[name] = entry
+	}
+	for name := range selectedSet {
+		if _, ok := servers[name]; !ok {
+			servers[name] = map[string]any{"enabled": true, "exposure": "direct"}
+		}
+	}
+	data, err := json.MarshalIndent(map[string]any{"mcpServers": servers}, "", "  ")
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(workDir, ".pi")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "mcp.json"), data, 0o644)
+}
+
+// rewriteLocalhostURL replaces localhost/127.0.0.1/[::1] hosts with
+// host.docker.internal, keeping port and path intact.
+func rewriteLocalhostURL(entry map[string]any) {
+	rawURL, ok := entry["url"].(string)
+	if !ok || rawURL == "" {
+		return
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return
+	}
+	host := strings.ToLower(u.Hostname())
+	if host != "localhost" && host != "127.0.0.1" && host != "::1" {
+		return
+	}
+	if port := u.Port(); port != "" {
+		u.Host = "host.docker.internal:" + port
+	} else {
+		u.Host = "host.docker.internal"
+	}
+	entry["url"] = u.String()
+}
+
+func removeWorkspaceMCPConfig(workDir string) {
+	_ = os.Remove(filepath.Join(workDir, ".pi", "mcp.json"))
+}
+
+// writeWorkspaceAppendSystem writes an empty project APPEND_SYSTEM.md. With
+// --approve Pi prefers the project file over the agent-directory one, which
+// keeps unrelated user-level instructions out of Resensa prompts.
+func writeWorkspaceAppendSystem(workDir string) error {
+	dir := filepath.Join(workDir, ".pi")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "APPEND_SYSTEM.md"), nil, 0o644)
+}
+
+// mcpToolPattern returns the Pi tool-name pattern for an MCP server. Pi
+// replaces every non-alphanumeric/underscore character in server names with
+// an underscore when naming mcp__<server>__<tool> tools.
+func mcpToolPattern(server string) string {
+	var b strings.Builder
+	for _, r := range server {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	return "mcp__" + b.String() + "__*"
 }

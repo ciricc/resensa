@@ -29,7 +29,8 @@ RUN mkdir -p /home/node/.resensa /home/node/.pi \
 USER node
 ENV HOME=/home/node \
     RESENSA_HOST=0.0.0.0 \
-    RESENSA_NO_OPEN=1
+    RESENSA_NO_OPEN=1 \
+    RESENSA_IN_CONTAINER=1
 EXPOSE 4315
 VOLUME ["/home/node/.resensa", "/home/node/.pi"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

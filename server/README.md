@@ -46,6 +46,10 @@ pi --print --mode json --no-tools --no-extensions --no-skills --no-context-files
 - Follow-up — тот же `--session-id`; контекст и prompt-cache остаются на стороне харнеса.
 - Системный промпт пресета сохраняется в сессии; при follow-up читается из неё.
 - Пресет — системный промпт для Summary и чата; ответы модели используют метку `{{ts:MM:SS}}` вместо цитат на чанки.
+- По умолчанию в вызове `--no-tools --no-extensions --no-skills --no-mcp` (guard «без инструментов»). Если в настройках включены скиллы/MCP: встраиваемое расширение `resensa-tools.ts` (`-e`, тул `skill_read` с доступом только к папкам выбранных скиллов); тексты выбранных `SKILL.md` не подключаются через `--skill` (Pi с `--no-skills` игнорирует явные пути), а инжектируются Program в секцию `<resensa_skills>` системного промпта вместе с location; для сетевых MCP — `-e builtin:mcp --approve`, project-override `.pi/mcp.json` с полными выбранными серверами (`exposure: direct`, остальные `enabled: false`) и `--tools mcp__<server>__*` (не-алфанумерические символы имени сервера заменяются на `_`, как в Pi). Обычные `read`/`bash`/`write` не выдаются. В workspace всегда пишется пустой `.pi/APPEND_SYSTEM.md` + `--approve`, чтобы глобальный `~/.pi/agent/APPEND_SYSTEM.md` пользователя не попадал в промпты Resensa.
+- SSE-события: `conversation`, `token`, `tool` (`phase: start|end`, `name`, `args`, `isError`, `durationMs`, `result`), `done`, `error`. Событие `tool` и опциональное поле `messages[].tools` в `GET /conversations/{id}` добавлены аддитивно: старые расширения их игнорируют.
+- `GET /api/v1/agent/capabilities` — обнаруженные скиллы (`~/.resensa/skills`, `~/.agents/skills`, `~/.pi/agent/skills`) и сетевые MCP-серверы из `~/.pi/agent/mcp.json`.
+- В контейнере (`RESENSA_IN_CONTAINER=1`) `localhost`/`127.0.0.1` в URL выбранных MCP автоматически заменяются на `host.docker.internal`, поэтому один и тот же `mcp.json` работает и для нативного, и для Docker-запуска (пользователь сам поднимает HTTP MCP-сервер на хосте или в другом контейнере).
 
 ## Контракт
 

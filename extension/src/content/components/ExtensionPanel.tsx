@@ -221,6 +221,7 @@ export function ExtensionPanel() {
             <ChatView
               messages={chat.messages}
               streamingTokens={chat.streamingTokens}
+              streamingTools={chat.streamingTools}
               isStreaming={chat.isStreaming}
               error={chat.error}
               onTimestampClick={seekTo}

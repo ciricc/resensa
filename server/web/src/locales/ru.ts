@@ -59,6 +59,15 @@ export const ru: Record<MessageKey, string> = {
   "harness.commandHintBefore": "Имя команды или полный путь. Должна быть совместима с протоколом Pi — см.",
   "harness.save": "Сохранить",
   "harness.saved": "Сохранено",
+  "harness.agentTitle": "Агент",
+
+  "agent.skillsTitle": "Скиллы",
+  "agent.skillsHint": "Агентские скиллы, которые саммарайзер может загрузить, когда задача подходит. Включённые скиллы передаются Pi для каждого самэри и follow-up.",
+  "agent.skillsEmpty": "Скиллы не найдены. Добавьте их в ~/.agents/skills, ~/.pi/agent/skills или ~/.resensa/skills.",
+  "agent.mcpTitle": "MCP-инструменты",
+  "agent.mcpHint": "Сетевые (HTTP) MCP-серверы из ~/.pi/agent/mcp.json Pi. Их инструменты становятся доступны модели. В Docker localhost-адреса автоматически заменяются на host.docker.internal.",
+  "agent.mcpEmpty": "Сетевые MCP-серверы не настроены. Добавьте HTTP-серверы через `pi mcp add` (stdio-серверы в Docker не работают).",
+  "agent.warning": "Инструменты и скиллы выполняются внутри Pi с доступом сервера к сети. Транскрипт по-прежнему считается недоверенными данными, но включайте только те возможности, которым доверяете.",
 
   "data.deleteTitle": "Удалить все чаты",
   "data.deleteTextBefore": "Удаляет все самэри и чаты, сохранённые в",

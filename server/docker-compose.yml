@@ -9,8 +9,14 @@ services:
     environment:
       RESENSA_HOST: "0.0.0.0"
       RESENSA_NO_OPEN: "1"
+      RESENSA_IN_CONTAINER: "1"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
-      # Your existing Pi config and auth (~/.pi/agent)
+      # Your existing Pi config and auth (~/.pi/agent), including mcp.json
       - ${HOME}/.pi:/home/node/.pi
-      # Server data: config.json, sessions, workspaces
+      # Server data: config.json, sessions, workspaces, managed skills/extensions
       - ${HOME}/.resensa:/home/node/.resensa
+      # User-level Agent Skills (optional; read-only)
+      - ${HOME}/.agents:/home/node/.agents:ro
+

@@ -57,6 +57,15 @@ export const en = {
   "harness.commandHintBefore": "Command name or full path. Must be compatible with the Pi protocol — see",
   "harness.save": "Save",
   "harness.saved": "Saved",
+  "harness.agentTitle": "Agent",
+
+  "agent.skillsTitle": "Skills",
+  "agent.skillsHint": "Agent Skills the summarizer can load when a task matches. Enabled skills are passed to Pi for every summary and follow-up.",
+  "agent.skillsEmpty": "No skills found. Add Agent Skills to ~/.agents/skills, ~/.pi/agent/skills or ~/.resensa/skills.",
+  "agent.mcpTitle": "MCP tools",
+  "agent.mcpHint": "Network (HTTP) MCP servers from Pi's ~/.pi/agent/mcp.json. Their tools become available to the model. In Docker, localhost URLs are automatically mapped to host.docker.internal.",
+  "agent.mcpEmpty": "No network MCP servers configured. Add HTTP servers with `pi mcp add` (stdio servers do not work in Docker).",
+  "agent.warning": "Tools and skills run inside Pi with the server's network access. The transcript is still treated as untrusted data, but only enable capabilities you trust.",
 
   "data.deleteTitle": "Delete all conversations",
   "data.deleteTextBefore": "Removes all summaries and chats stored in",

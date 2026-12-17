@@ -302,6 +302,7 @@ export function ChatHeader({
 
   const handleExport = async (mode: "plain" | "links" = "plain") => {
     const markdown = chatMessages
+      .filter((msg) => msg.content.trim().length > 0)
       .map((msg) => {
         if (msg.role === "user") return `**${t("export.you")}:** ${stripTimecodes(msg.content)}`;
         const content =

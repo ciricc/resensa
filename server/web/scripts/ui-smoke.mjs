@@ -177,6 +177,8 @@ try {
   await page.getByRole("button", { name: "Пресеты", exact: true }).waitFor();
   await page.getByRole("button", { name: "Харнес", exact: true }).click();
   await page.getByText("Уровень размышления").waitFor();
+  await page.getByText("Скиллы").first().waitFor();
+  await page.getByText("MCP-инструменты").first().waitFor();
 
   if (errors.length) throw new Error("console errors: " + JSON.stringify(errors));
   console.log("UI E2E OK: presets, model, thinking, dialog, language switch");

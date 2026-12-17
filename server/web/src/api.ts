@@ -1,5 +1,6 @@
 import i18n from "./i18n";
 import type {
+  AgentCapabilities,
   ModelsResponse,
   Preset,
   PresetInput,
@@ -61,5 +62,6 @@ export const api = {
   deletePreset: (id: string) =>
     request<void>(`/presets/${enc(id)}`, { method: "DELETE" }),
   getModels: () => request<ModelsResponse>("/models"),
+  getCapabilities: () => request<AgentCapabilities>("/agent/capabilities"),
   wipeSessions: () => request<WipeResult>("/data/sessions", { method: "DELETE" }),
 };

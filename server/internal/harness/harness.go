@@ -23,10 +23,21 @@ type SessionInfo struct {
 	Preview   string
 }
 
+// ToolCall describes one tool invocation attached to an assistant turn.
+type ToolCall struct {
+	ID         string
+	Name       string
+	Args       string // compact JSON arguments (may be truncated)
+	IsError    bool
+	DurationMs int
+	Result     string // truncated plain-text result (optional)
+}
+
 // Message is a user or assistant message read from a session.
 type Message struct {
 	Role    string
 	Content string
+	Tools   []ToolCall
 }
 
 // Session is a stored conversation read from the harness.
@@ -47,10 +58,31 @@ type TurnRequest struct {
 	Prompt       string
 	Model        string
 	Thinking     string
+	Skills       []string // selected skill names (resolved by the adapter)
+	McpServers   []string // selected network MCP server names
 }
 
-// EmitFunc receives streamed assistant text chunks.
-type EmitFunc func(text string) error
+// ToolEvent describes a tool lifecycle event streamed from the harness.
+type ToolEvent struct {
+	ID         string
+	Name       string
+	Args       string
+	IsError    bool
+	DurationMs int
+	Result     string
+	Done       bool
+}
+
+// StreamEvent is one streamed harness event: assistant text or a tool lifecycle
+// update.
+type StreamEvent struct {
+	Type string // "text", "tool_start", "tool_end"
+	Text string
+	Tool *ToolEvent
+}
+
+// EmitFunc receives streamed harness events.
+type EmitFunc func(ev StreamEvent) error
 
 // Adapter hides a concrete CLI/SDK harness behind a small interface.
 type Adapter interface {

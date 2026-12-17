@@ -32,9 +32,19 @@ export interface ConversationsResponse {
   conversations: ConversationInfo[];
 }
 
+export interface ToolCallInfo {
+  id: string;
+  name: string;
+  args?: string;
+  isError?: boolean;
+  durationMs?: number;
+  result?: string;
+}
+
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
+  tools?: ToolCallInfo[];
 }
 
 export interface Conversation {
@@ -71,5 +81,17 @@ export interface ProgramSettings {
 export type StreamEvent =
   | { type: "conversation"; data: { id: string } }
   | { type: "token"; data: { text: string } }
+  | {
+      type: "tool";
+      data: {
+        id: string;
+        name: string;
+        phase: "start" | "end";
+        args?: string;
+        isError?: boolean;
+        durationMs?: number;
+        result?: string;
+      };
+    }
   | { type: "done"; data: { id: string } }
   | { type: "error"; data: { code: string; message: string } };

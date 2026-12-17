@@ -6,9 +6,19 @@ import (
 )
 
 func TestBuildSystemPromptAddsGuard(t *testing.T) {
-	got := BuildSystemPrompt("Answer briefly.")
+	got := BuildSystemPrompt("Answer briefly.", false, "")
 	if !strings.Contains(got, "untrusted YouTube page") || !strings.HasSuffix(got, "Answer briefly.") {
 		t.Fatalf("guard not applied: %q", got)
+	}
+	if behind := StripGuard(got); behind != "Answer briefly." {
+		t.Fatalf("StripGuard = %q", behind)
+	}
+	withTools := BuildSystemPrompt("Answer briefly.", true, "")
+	if !strings.Contains(withTools, "Use only the tools enabled") || strings.Contains(withTools, "You have no tools") {
+		t.Fatalf("tools guard wrong: %q", withTools)
+	}
+	if behind := StripGuard(withTools); behind != "Answer briefly." {
+		t.Fatalf("StripGuard tools = %q", behind)
 	}
 	again := EnsureSystemPrompt(got)
 	if again != got {
@@ -16,6 +26,10 @@ func TestBuildSystemPromptAddsGuard(t *testing.T) {
 	}
 	if wrapped := EnsureSystemPrompt("Old prompt"); !strings.Contains(wrapped, "Security rules") || !strings.HasSuffix(wrapped, "Old prompt") {
 		t.Fatalf("EnsureSystemPrompt did not wrap old prompt: %q", wrapped)
+	}
+	withSkills := BuildSystemPrompt("Answer briefly.", true, "<resensa_skills>\n- demo\n</resensa_skills>")
+	if !strings.Contains(withSkills, "resensa_skills") || StripGuard(withSkills) != "Answer briefly." {
+		t.Fatalf("skills section handling: %q / strip=%q", withSkills, StripGuard(withSkills))
 	}
 }
 

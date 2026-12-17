@@ -1,24 +1,33 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, errMessage } from "../api";
-import type { Model, ProgramSettings, ProgramStatus } from "../types";
+import type { AgentCapabilities, Model, ProgramSettings, ProgramStatus } from "../types";
 import { Combobox, type ComboboxOption } from "../components/Combobox";
+import { AgentGroup } from "../components/AgentGroup";
 import { btnPrimary, cn, inputCls, labelCls } from "../utils";
 
 interface HarnessScreenProps {
   settings: ProgramSettings;
   status: ProgramStatus;
   models: Model[];
+  capabilities: AgentCapabilities;
   reload: () => Promise<void>;
   notify: (message: string, error?: boolean) => void;
 }
 
 const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
+function sameSet(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  const set = new Set(a);
+  return b.every((v) => set.has(v));
+}
+
 export function HarnessScreen({
   settings,
   status,
   models,
+  capabilities,
   reload,
   notify,
 }: HarnessScreenProps) {
@@ -26,19 +35,24 @@ export function HarnessScreen({
   const [model, setModel] = useState(settings.model);
   const [thinking, setThinking] = useState(settings.thinking);
   const [harnessPath, setHarnessPath] = useState(settings.harnessPath);
+  const [skills, setSkills] = useState<string[]>(settings.skills ?? []);
+  const [mcpServers, setMcpServers] = useState<string[]>(settings.mcpServers ?? []);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     setModel(settings.model);
     setThinking(settings.thinking);
     setHarnessPath(settings.harnessPath);
-  }, [settings.model, settings.thinking, settings.harnessPath]);
+    setSkills(settings.skills ?? []);
+    setMcpServers(settings.mcpServers ?? []);
+  }, [settings.model, settings.thinking, settings.harnessPath, settings.skills, settings.mcpServers]);
 
   const dirty =
     model.trim() !== settings.model ||
     thinking !== settings.thinking ||
-    harnessPath.trim() !== settings.harnessPath;
-
+    harnessPath.trim() !== settings.harnessPath ||
+    !sameSet(skills, settings.skills ?? []) ||
+    !sameSet(mcpServers, settings.mcpServers ?? []);
   const modelOptions = useMemo<ComboboxOption[]>(() => {
     const options: ComboboxOption[] = [
       { value: "", label: t("harness.default"), sublabel: t("harness.modelDefaultSub") },
@@ -68,6 +82,8 @@ export function HarnessScreen({
         model: model.trim(),
         thinking,
         harnessPath: harnessPath.trim() || "pi",
+        skills,
+        mcpServers,
       });
       await reload();
       notify(t("harness.saved"));
@@ -173,6 +189,14 @@ export function HarnessScreen({
             .
           </p>
         </div>
+
+        <AgentGroup
+          capabilities={capabilities}
+          skills={skills}
+          setSkills={setSkills}
+          mcpServers={mcpServers}
+          setMcpServers={setMcpServers}
+        />
 
         <div className="mt-5 flex items-center justify-end">
           <button type="submit" className={btnPrimary} disabled={!dirty || saving}>

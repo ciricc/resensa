@@ -1,6 +1,8 @@
 import { useRef, useEffect, useLayoutEffect, useState, useCallback, type CSSProperties } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { MarkdownRenderer } from "./MarkdownRenderer";
+import { ToolCalls } from "./ToolCalls";
+import type { ToolCallInfo } from "@shared/api/types";
 import { useI18n } from "@shared/i18n";
 import { StreamingIndicator } from "./StreamingIndicator";
 import type { ChatMessage } from "@shared/api/types";
@@ -62,6 +64,7 @@ function injectScrollbarStyles() {
 interface ChatViewProps {
   messages: ChatMessage[];
   streamingTokens: string;
+  streamingTools?: ToolCallInfo[];
   isStreaming: boolean;
   error: string | null;
   onTimestampClick: (seconds: number) => void;
@@ -136,6 +139,7 @@ const s = {
 export function ChatView({
   messages,
   streamingTokens,
+  streamingTools = [],
   isStreaming,
   error,
   onTimestampClick,
@@ -177,7 +181,7 @@ export function ChatView({
       el.scrollTop = el.scrollHeight;
     }
     updateScrollState();
-  }, [streamingTokens, isStreaming, messages.length, updateScrollState]);
+  }, [streamingTokens, streamingTools.length, isStreaming, messages.length, updateScrollState]);
 
   const scrollToBottom = () => {
     const el = scrollRef.current;
@@ -193,7 +197,7 @@ export function ChatView({
     setTimeout(updateScrollState, 400);
   };
 
-  const showStreamingFade = (isStreaming || !!streamingTokens) && !atBottom;
+  const showStreamingFade = (isStreaming || !!streamingTokens || streamingTools.length > 0) && !atBottom;
 
   return (
     <div className="resensa-chat-messages-wrapper">
@@ -204,7 +208,7 @@ export function ChatView({
             key={i}
             style={{
               ...s.msgBlock,
-              ...(i === messages.length - 1 && !isStreaming && !streamingTokens ? s.msgBlockLast : {}),
+              ...(i === messages.length - 1 && !isStreaming && !streamingTokens && streamingTools.length === 0 ? s.msgBlockLast : {}),
             }}
           >
             <span style={s.msgLabel}>{msg.role === "user" ? t("chat.you") : t("chat.ai")}</span>
@@ -212,23 +216,29 @@ export function ChatView({
               {msg.role === "user" ? (
                 <p style={{ margin: 0 }}>{msg.content}</p>
               ) : (
-                <MarkdownRenderer
-                  markdown={msg.content}
-                  onTimestampClick={onTimestampClick}
-                  onMermaidSubmit={onMermaidSubmit}
-                  onMermaidCarryOver={onMermaidCarryOver}
-                  buildMermaidPreview={buildMermaidPreview}
-                  isMermaidBusy={isMermaidBusy}
-                />
+                <>
+                  <ToolCalls tools={msg.tools} />
+                  {msg.content && (
+                    <MarkdownRenderer
+                      markdown={msg.content}
+                      onTimestampClick={onTimestampClick}
+                      onMermaidSubmit={onMermaidSubmit}
+                      onMermaidCarryOver={onMermaidCarryOver}
+                      buildMermaidPreview={buildMermaidPreview}
+                      isMermaidBusy={isMermaidBusy}
+                    />
+                  )}
+                </>
               )}
             </div>
           </div>
         ))}
 
-        {(isStreaming || streamingTokens) && (
+        {(isStreaming || streamingTokens || streamingTools.length > 0) && (
           <div style={{ ...s.msgBlock, ...s.msgBlockLast, minHeight: "100%" }}>
             <span style={s.msgLabel}>{t("chat.ai")}</span>
             <div style={s.assistantMsg}>
+              <ToolCalls tools={streamingTools} />
               {streamingTokens && (
                 <MarkdownRenderer
                   markdown={streamingTokens}
@@ -236,7 +246,10 @@ export function ChatView({
                   isStreaming
                 />
               )}
-              <StreamingIndicator isStreaming={isStreaming} hasTokens={!!streamingTokens} />
+              <StreamingIndicator
+                isStreaming={isStreaming}
+                hasTokens={!!streamingTokens || streamingTools.length > 0}
+              />
             </div>
           </div>
         )}

@@ -55,8 +55,14 @@ func (f *fakeAdapter) Stream(_ context.Context, req harness.TurnRequest, emit ha
 			harness.Message{Role: "assistant", Content: "follow-up"},
 		)
 	}
+	if err := emit(harness.StreamEvent{Type: "tool_start", Tool: &harness.ToolEvent{ID: "call-1", Name: "mcp__search_http__web_search", Args: `{"query":"test"}`}}); err != nil {
+		return err
+	}
+	if err := emit(harness.StreamEvent{Type: "tool_end", Tool: &harness.ToolEvent{ID: "call-1", Name: "mcp__search_http__web_search", IsError: false, DurationMs: 42, Result: "ok", Done: true}}); err != nil {
+		return err
+	}
 	for _, part := range []string{"Hello ", "world"} {
-		if err := emit(part); err != nil {
+		if err := emit(harness.StreamEvent{Type: "text", Text: part}); err != nil {
 			return err
 		}
 	}
@@ -159,6 +165,14 @@ func TestSettingsPresetsAndStatus(t *testing.T) {
 	if code != 400 {
 		t.Fatalf("invalid uiLanguage should be rejected: %d %s", code, raw)
 	}
+	code, raw = doJSON(t, "PUT", ts.URL+"/api/v1/settings", `{"skills":["argument-check","argument-check"],"mcpServers":["search"]}`)
+	if code != 200 || !strings.Contains(string(raw), `"skills":["argument-check"]`) || !strings.Contains(string(raw), `"mcpServers":["search"]`) {
+		t.Fatalf("update agent settings %d %s", code, raw)
+	}
+	code, raw = doJSON(t, "GET", ts.URL+"/api/v1/agent/capabilities", "")
+	if code != 200 || !strings.Contains(string(raw), `"skills":[`) || !strings.Contains(string(raw), `"mcpServers":[`) {
+		t.Fatalf("capabilities %d %s", code, raw)
+	}
 	// create preset
 	code, raw = doJSON(t, "POST", ts.URL+"/api/v1/presets", `{"name":"Brief","prompt":"Summarize briefly"}`)
 	if code != 201 {
@@ -227,7 +241,7 @@ func TestConversationFlowSSE(t *testing.T) {
 		t.Fatalf("create %d %s", code, raw)
 	}
 	sse := string(raw)
-	for _, want := range []string{"event: conversation", `"id":"sess-new"`, "event: token", `"text":"Hello "`, "event: done"} {
+	for _, want := range []string{"event: conversation", `"id":"sess-new"`, "event: tool", `"phase":"start"`, `"phase":"end"`, `"durationMs":42`, "event: token", `"text":"Hello "`, "event: done"} {
 		if !strings.Contains(sse, want) {
 			t.Fatalf("SSE missing %q:\n%s", want, sse)
 		}
