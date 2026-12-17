@@ -60,7 +60,7 @@ make docker                      # docker build -t resensa-server:latest .
 docker compose up -d             # порт 4315, смонтированы ~/.pi и ~/.resensa
 ```
 
-Релизные образы публикуются в GHCR: `ghcr.io/<owner>/resensa-server:<version>` (multi-arch `linux/amd64` + `linux/arm64`, а также `:latest` и `:sha-<short>`).
+Релизные образы публикуются в GHCR: `ghcr.io/ciricc/resensa-server:<version>` (multi-arch `linux/amd64` + `linux/arm64`, а также `:latest` и `:sha-<short>`).
 
 - `~/.pi` → `/home/node/.pi` — существующий конфиг и креды Pi (`agent/auth.json`, `models.json`, `settings.json`). Сервер свои ключи провайдеров не знает и не хранит — всё это остаётся на стороне Pi.
 - `~/.resensa` → `/home/node/.resensa` — `config.json`, сессии и воркспейсы сервера.

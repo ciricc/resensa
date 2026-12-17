@@ -102,12 +102,12 @@ make build            # bin/resensa-server (веб-UI уже встроен)
 **Готовый образ из GHCR** (multi-arch `linux/amd64` + `linux/arm64`, `<owner>` — владелец репозитория):
 
 ```sh
-docker pull ghcr.io/<owner>/resensa-server:<version>
+docker pull ghcr.io/ciricc/resensa-server:<version>
 docker run -d --name resensa-server --restart unless-stopped \
   -p 4315:4315 \
   -v ~/.pi:/home/node/.pi \
   -v ~/.resensa:/home/node/.resensa \
-  ghcr.io/<owner>/resensa-server:<version>
+  ghcr.io/ciricc/resensa-server:<version>
 ```
 
 После первого релиза пакет в GHCR нужно сделать публичным в настройках пакета GitHub (иначе анонимный `docker pull` не сработает).
@@ -124,7 +124,7 @@ docker compose up -d
 - `~/.pi` → `/home/node/.pi` — ваш существующий конфиг и авторизация Pi (`agent/auth.json`, `models.json`, `settings.json`);
 - `~/.resensa` → `/home/node/.resensa` — `config.json`, сессии и воркспейсы сервера;
 - порт `4315`, наружу публикуется как `localhost:4315`;
-- проверить версию в контейнере: `docker run --rm ghcr.io/<owner>/resensa-server:<version> --version`.
+- проверить версию в контейнере: `docker run --rm ghcr.io/ciricc/resensa-server:<version> --version`.
 
 Аутентификации в сервере пока нет: не открывайте порт в интернет; для удалённого доступа используйте VPN (Tailscale/WireGuard) или reverse proxy с forward-auth (Authelia/Authentik/oauth2-proxy).
 
@@ -195,7 +195,7 @@ git push origin v0.2.0
 1. Проверяет формат тега `vX.Y.Z`.
 2. Собирает расширение с этой версией (`RESENSA_VERSION` → `manifest.json`): `resensa-extension-chrome-<version>.zip` и `resensa-extension-firefox-<version>.xpi`.
 3. Тестирует сервер и собирает бинарники `resensa-server-<version>-<os>-<arch>` (linux/darwin amd64+arm64, windows amd64) с версией в `--version`.
-4. Собирает multi-arch Docker-образ и пушит в GHCR: `ghcr.io/<owner>/resensa-server:<version>`, `:<major>.<minor>`, `:latest` и `:sha-<short>`.
+4. Собирает multi-arch Docker-образ и пушит в GHCR: `ghcr.io/ciricc/resensa-server:<version>`, `:<major>.<minor>`, `:latest` и `:sha-<short>`.
 5. Публикует GitHub Release с артефактами, `SHA256SUMS.txt` и автоматическими release notes.
 
 Локально версия подставляется так: расширение — `RESENSA_VERSION=0.2.0 pnpm build` (по умолчанию `package.json`), сервер — `make build VERSION=0.2.0` (по умолчанию `dev`). API остаётся `/api/v1`; при несовместимых изменениях контракта поднимаем minor/major-версию и обновляем расширение и сервер вместе.
