@@ -49,6 +49,10 @@ export const en = {
   "header.markdownLinks": "Markdown with YouTube links",
   "header.copy": "Copy",
   "header.copied": "Copied",
+  "header.focusMode": "Focus mode",
+  "focus.enter": "Focus mode",
+  "focus.exit": "Exit",
+  "focus.launcherHint": "Open Resensa chat in focus mode",
   "export.you": "You",
   "export.assistant": "Assistant",
 
@@ -59,7 +63,7 @@ export const en = {
   "chat.requestFailed": "Request failed",
 
   // Input / presets
-  "input.placeholderAsk": "⌘+I to ask about the video",
+  "input.placeholderAsk": "⌘+I to ask video",
   "input.placeholderFollowUp": "⌘+I to ask a follow-up...",
   "input.stop": "Stop",
   "input.send": "Send",

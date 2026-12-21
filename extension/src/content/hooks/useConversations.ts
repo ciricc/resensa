@@ -2,6 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "@shared/api/client";
 import type { ConversationInfo } from "@shared/api/types";
 
+export function emitConversationsChanged(videoId: string) {
+  window.dispatchEvent(new CustomEvent("resensa:conversations-changed", { detail: { videoId } }));
+}
+
 export function useConversations(videoId: string | null) {
   const [conversations, setConversations] = useState<ConversationInfo[]>([]);
   const [loading, setLoading] = useState(false);
@@ -26,6 +30,16 @@ export function useConversations(videoId: string | null) {
     setConversations([]);
     refetch();
   }, [refetch]);
+
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<{ videoId?: string }>).detail;
+      if (detail?.videoId && detail.videoId !== videoId) return;
+      void refetch();
+    };
+    window.addEventListener("resensa:conversations-changed", handler);
+    return () => window.removeEventListener("resensa:conversations-changed", handler);
+  }, [refetch, videoId]);
 
   const remove = useCallback(
     async (id: string) => {

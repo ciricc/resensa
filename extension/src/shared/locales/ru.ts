@@ -48,6 +48,10 @@ export const ru: Record<MessageKey, string> = {
   "header.markdownLinks": "Markdown со ссылками на YouTube",
   "header.copy": "Копировать",
   "header.copied": "Скопировано",
+  "header.focusMode": "Фокус-режим",
+  "focus.enter": "Фокус-режим",
+  "focus.exit": "Exit",
+  "focus.launcherHint": "Открыть чат Resensa в фокус-режиме",
   "export.you": "Ты",
   "export.assistant": "Ассистент",
 
@@ -56,7 +60,7 @@ export const ru: Record<MessageKey, string> = {
   "chat.thinking": "Думает...",
   "chat.requestFailed": "Ошибка запроса",
 
-  "input.placeholderAsk": "⌘+I — спросить о видео",
+  "input.placeholderAsk": "⌘+I — спросить видео",
   "input.placeholderFollowUp": "⌘+I — задать вопрос по чату...",
   "input.stop": "Остановить",
   "input.send": "Отправить",

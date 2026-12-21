@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, type CSSProperties, useMemo } from "react";
-import { ChevronDown, Plus, Check, Loader, Search, Trash2, ClipboardCopy, Link2 } from "lucide-react";
+import { ChevronDown, Plus, Check, Loader, Search, Trash2, ClipboardCopy, Link2, Maximize2 } from "lucide-react";
 import type { ChatMessage, ConversationInfo } from "@shared/api/types";
 import { useI18n } from "@shared/i18n";
 
@@ -106,7 +106,7 @@ const s = {
     justifyContent: "space-between",
     padding: "12px 2px",
     gap: 8,
-
+    minWidth: 0,
     position: "relative",
     zIndex: 50,
   } as CSSProperties,
@@ -123,12 +123,16 @@ const s = {
     fontWeight: 700,
     fontFamily: '"Roboto", "Arial", sans-serif',
     width: "max-content",
+    maxWidth: "100%",
+    minWidth: 0,
     transition: "opacity 0.15s",
 
     // opacity managed by :hover in CSS
   } as CSSProperties,
   titleText: {
-    maxWidth: 180,
+    maxWidth: "100%",
+    minWidth: 0,
+    flex: "0 1 auto",
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
@@ -136,6 +140,8 @@ const s = {
   dropdown: {
     position: "relative",
     display: "inline-flex",
+    minWidth: 0,
+    maxWidth: "100%",
   } as CSSProperties,
   dropdownMenu: {
     position: "fixed",
@@ -262,6 +268,7 @@ interface ChatHeaderProps {
   onDeleteConversation: (id: string) => void;
   showNewChatButton?: boolean;
   currentVideoId?: string | null;
+  onFocusMode?: () => void;
 }
 
 export function ChatHeader({
@@ -274,6 +281,7 @@ export function ChatHeader({
   onDeleteConversation,
   showNewChatButton = false,
   currentVideoId,
+  onFocusMode,
 }: ChatHeaderProps) {
   injectHeaderStyles();
   const { t, locale } = useI18n();
@@ -360,7 +368,7 @@ export function ChatHeader({
   return (
     <div style={s.header}>
       {hasHistory ? (
-        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0, flex: 1 }}>
           <div style={s.dropdown} ref={ref}>
             <button
               ref={btnRef}
@@ -442,7 +450,14 @@ export function ChatHeader({
         </span>
       )}
 
-      <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+        {onFocusMode && (
+          <div className="resensa-export-group">
+            <button style={{ padding: 5 }} onClick={onFocusMode} title={t("header.focusMode")}>
+              <Maximize2 size={14} strokeWidth={2} />
+            </button>
+          </div>
+        )}
         {showNewChatButton && (
           <div className="resensa-export-group">
             <button style={{ padding: 5 }} onClick={onNewChat} title={t("header.newChat")}>

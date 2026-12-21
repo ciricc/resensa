@@ -1,294 +1,351 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { api, streamCreateConversation, streamPostMessage } from "@shared/api/client";
 import type { ChatMessage, ToolCallInfo } from "@shared/api/types";
 import { localizeError, t } from "@shared/i18n";
 import type { SSEHandlers, StreamHandle } from "@shared/api/sse";
 import { fetchTranscript } from "../transcript";
+import { emitConversationsChanged } from "./useConversations";
+import { resetScrollAnchor } from "../chatScroll";
 
-export function useChat(videoId: string | null, onConversationChanged?: () => void) {
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [streamingTokens, setStreamingTokens] = useState("");
-  const [streamingTools, setStreamingTools] = useState<ToolCallInfo[]>([]);
-  const [isStreaming, setIsStreaming] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [conversationId, setConversationId] = useState<string | null>(null);
-  const [title, setTitle] = useState("");
+export interface ChatState {
+  videoId: string | null;
+  messages: ChatMessage[];
+  streamingTokens: string;
+  streamingTools: ToolCallInfo[];
+  isStreaming: boolean;
+  error: string | null;
+  conversationId: string | null;
+  title: string;
+}
 
-  const streamRef = useRef<StreamHandle | null>(null);
-  const runIdRef = useRef(0);
-  const streamingTokensRef = useRef("");
-  const streamingToolsRef = useRef<ToolCallInfo[]>([]);
-  const conversationIdRef = useRef<string | null>(null);
-  const onChangedRef = useRef(onConversationChanged);
-  onChangedRef.current = onConversationChanged;
+const EMPTY_STATE: ChatState = {
+  videoId: null,
+  messages: [],
+  streamingTokens: "",
+  streamingTools: [],
+  isStreaming: false,
+  error: null,
+  conversationId: null,
+  title: "",
+};
 
-  const stopActive = useCallback(() => {
-    runIdRef.current += 1;
-    streamRef.current?.abort();
-    streamRef.current = null;
-  }, []);
+// Single shared chat store: the widget and focus mode render the same state,
+// so new chats, streaming tokens and tool calls are visible in both views.
+let state: ChatState = EMPTY_STATE;
+const listeners = new Set<() => void>();
 
-  const clearRunState = useCallback(() => {
-    streamingTokensRef.current = "";
-    setStreamingTokens("");
-    streamingToolsRef.current = [];
-    setStreamingTools([]);
-    setIsStreaming(false);
-    setError(null);
-  }, []);
+function emit() {
+  for (const listener of listeners) listener();
+}
 
-  const finishRun = useCallback(() => {
-    const text = streamingTokensRef.current;
-    const tools = streamingToolsRef.current;
-    if (text || tools.length > 0) {
-      setMessages((prev) => [
-        ...prev,
-        tools.length > 0
-          ? { role: "assistant", content: text, tools: [...tools] }
-          : { role: "assistant", content: text },
-      ]);
-    }
-    streamingTokensRef.current = "";
-    setStreamingTokens("");
-    streamingToolsRef.current = [];
-    setStreamingTools([]);
-    setIsStreaming(false);
-    streamRef.current = null;
-    onChangedRef.current?.();
-  }, []);
+function setState(patch: Partial<ChatState>) {
+  state = { ...state, ...patch };
+  emit();
+}
 
-  const startRun = useCallback(
-    (runId: number, start: (handlers: SSEHandlers) => Promise<StreamHandle>) => {
-      start({
-        onEvent: (type, data) => {
-          if (runIdRef.current !== runId) return;
-          if (type === "conversation") {
-            const id = (data as { id?: string })?.id;
-            if (typeof id === "string" && id) {
-              conversationIdRef.current = id;
-              setConversationId(id);
-            }
-          } else if (type === "token") {
-            const chunk = (data as { text?: string })?.text;
-            if (typeof chunk === "string" && chunk) {
-              streamingTokensRef.current += chunk;
-              setStreamingTokens(streamingTokensRef.current);
-            }
-          } else if (type === "tool") {
-            const ev = data as {
-              id?: string;
-              name?: string;
-              phase?: string;
-              args?: string;
-              isError?: boolean;
-              durationMs?: number;
-              result?: string;
-            };
-            if (!ev?.id || !ev?.name) return;
-            const prev = streamingToolsRef.current;
-            const idx = prev.findIndex((tool) => tool.id === ev.id);
-            let next: ToolCallInfo;
-            if (ev.phase === "start") {
-              next = {
-                id: ev.id,
-                name: ev.name,
-                args: ev.args,
-              };
-            } else {
-              next = {
-                ...(idx >= 0 ? prev[idx] : { id: ev.id, name: ev.name }),
-                name: ev.name,
-                isError: ev.isError ?? false,
-                durationMs: ev.durationMs,
-                result: ev.result,
-              };
-            }
-            const updated = idx >= 0 ? prev.map((tool, i) => (i === idx ? next : tool)) : [...prev, next];
-            streamingToolsRef.current = updated;
-            setStreamingTools(updated);
-          } else if (type === "error") {
-            const raw = (data as { message?: string })?.message;
-            setError(raw ? localizeError(raw) : t("errors.requestFailed"));
-          }
-        },
-        onError: (message) => {
-          if (runIdRef.current !== runId) return;
-          setError(message || t("errors.requestFailed"));
-        },
-        onDone: () => {
-          if (runIdRef.current !== runId) return;
-          finishRun();
-        },
-      })
-        .then((handle) => {
-          if (runIdRef.current !== runId) {
-            handle.abort();
-            return;
-          }
-          streamRef.current = handle;
-        })
-        .catch((err) => {
-          if (runIdRef.current !== runId) return;
-          setError(err instanceof Error ? err.message : t("errors.requestFailed"));
-          finishRun();
-        });
-    },
-    [finishRun]
-  );
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
 
-  const reset = useCallback(() => {
-    stopActive();
-    clearRunState();
-    conversationIdRef.current = null;
-    setConversationId(null);
-    setMessages([]);
-    setTitle("");
-  }, [stopActive, clearRunState]);
+let streamRef: StreamHandle | null = null;
+let runId = 0;
+let streamingTokensRef = "";
+let streamingToolsRef: ToolCallInfo[] = [];
+let conversationIdRef: string | null = null;
 
-  // Reset when navigating to another video.
-  const prevVideoRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (prevVideoRef.current === videoId) return;
-    prevVideoRef.current = videoId;
-    reset();
-  }, [videoId, reset]);
+function stopActive() {
+  runId += 1;
+  streamRef?.abort();
+  streamRef = null;
+}
 
-  useEffect(() => () => stopActive(), [stopActive]);
+function clearRunState() {
+  streamingTokensRef = "";
+  streamingToolsRef = [];
+  setState({ streamingTokens: "", streamingTools: [], isStreaming: false, error: null });
+}
 
-  const cancel = useCallback(() => {
-    stopActive();
-    const partial = streamingTokensRef.current;
-    const tools = streamingToolsRef.current;
-    if (partial || tools.length > 0) {
-      setMessages((prev) => [
-        ...prev,
-        tools.length > 0
-          ? { role: "assistant", content: partial, tools: [...tools] }
-          : { role: "assistant", content: partial },
-      ]);
-    }
-    streamingTokensRef.current = "";
-    setStreamingTokens("");
-    streamingToolsRef.current = [];
-    setStreamingTools([]);
-    setIsStreaming(false);
-  }, [stopActive]);
+function appendAssistantMessage(content: string, tools: ToolCallInfo[]): ChatMessage[] {
+  if (!content && tools.length === 0) return state.messages;
+  const message: ChatMessage =
+    tools.length > 0
+      ? { role: "assistant", content, tools: [...tools] }
+      : { role: "assistant", content };
+  return [...state.messages, message];
+}
 
-  const loadConversation = useCallback(
-    async (id: string) => {
-      if (!videoId) return;
-      stopActive();
-      clearRunState();
-      try {
-        const conv = await api.getConversation(videoId, id);
-        conversationIdRef.current = conv.id;
-        setConversationId(conv.id);
-        setTitle(conv.title);
-        setMessages(
-          conv.messages.map((m) => ({
-            role: m.role,
-            content: m.content,
-            ...(m.tools && m.tools.length > 0 ? { tools: m.tools } : {}),
-          }))
-        );
-      } catch (err) {
-        setError(err instanceof Error ? err.message : t("errors.loadConversation"));
+function finishRun() {
+  const text = streamingTokensRef;
+  const tools = streamingToolsRef;
+  streamingTokensRef = "";
+  streamingToolsRef = [];
+  streamRef = null;
+  state = {
+    ...state,
+    messages: appendAssistantMessage(text, tools),
+    streamingTokens: "",
+    streamingTools: [],
+    isStreaming: false,
+  };
+  emit();
+  if (state.videoId) emitConversationsChanged(state.videoId);
+}
+
+function startRun(currentRunId: number, start: (handlers: SSEHandlers) => Promise<StreamHandle>) {
+  start({
+    onEvent: (type, data) => {
+      if (runId !== currentRunId) return;
+      if (type === "conversation") {
+        const id = (data as { id?: string })?.id;
+        if (typeof id === "string" && id) {
+          conversationIdRef = id;
+          setState({ conversationId: id });
+        }
+      } else if (type === "token") {
+        const chunk = (data as { text?: string })?.text;
+        if (typeof chunk === "string" && chunk) {
+          streamingTokensRef += chunk;
+          setState({ streamingTokens: streamingTokensRef });
+        }
+      } else if (type === "tool") {
+        const ev = data as {
+          id?: string;
+          name?: string;
+          phase?: string;
+          args?: string;
+          isError?: boolean;
+          durationMs?: number;
+          result?: string;
+        };
+        if (!ev?.id || !ev?.name) return;
+        const prev = streamingToolsRef;
+        const idx = prev.findIndex((tool) => tool.id === ev.id);
+        let next: ToolCallInfo;
+        if (ev.phase === "start") {
+          next = {
+            id: ev.id,
+            name: ev.name,
+            args: ev.args,
+          };
+        } else {
+          next = {
+            ...(idx >= 0 ? prev[idx] : { id: ev.id, name: ev.name }),
+            name: ev.name,
+            isError: ev.isError ?? false,
+            durationMs: ev.durationMs,
+            result: ev.result,
+          };
+        }
+        const updated = idx >= 0 ? prev.map((tool, i) => (i === idx ? next : tool)) : [...prev, next];
+        streamingToolsRef = updated;
+        setState({ streamingTools: updated });
+      } else if (type === "error") {
+        const raw = (data as { message?: string })?.message;
+        setState({ error: raw ? localizeError(raw) : t("errors.requestFailed") });
       }
     },
-    [videoId, stopActive, clearRunState]
-  );
-
-  const summarize = useCallback(
-    async (presetId?: string) => {
-      if (!videoId || isStreaming) return;
-      stopActive();
-      const runId = runIdRef.current;
-      clearRunState();
-      setMessages([]);
-      conversationIdRef.current = null;
-      setConversationId(null);
-      setTitle("");
-      setIsStreaming(true);
-
-      try {
-        const transcript = await fetchTranscript(videoId);
-        if (runIdRef.current !== runId) return;
-        setTitle(transcript.title);
-        startRun(runId, (handlers) =>
-          streamCreateConversation(
-            videoId,
-            {
-              title: transcript.title,
-              presetId: presetId || undefined,
-              transcript: transcript.segments,
-            },
-            handlers
-          )
-        );
-      } catch (err) {
-        if (runIdRef.current !== runId) return;
-        setError(err instanceof Error ? err.message : t("errors.loadTranscript"));
-        setIsStreaming(false);
-      }
+    onError: (message) => {
+      if (runId !== currentRunId) return;
+      setState({ error: message || t("errors.requestFailed") });
     },
-    [videoId, isStreaming, stopActive, clearRunState, startRun]
-  );
-
-  const ask = useCallback(
-    async (question: string) => {
-      const text = question.trim();
-      if (!videoId || !text || isStreaming) return;
-
-      const activeId = conversationIdRef.current;
-      stopActive();
-      const runId = runIdRef.current;
-      clearRunState();
-      setIsStreaming(true);
-
-      if (activeId) {
-        setMessages((prev) => [...prev, { role: "user", content: text }]);
-        startRun(runId, (handlers) => streamPostMessage(videoId, activeId, text, handlers));
+    onDone: () => {
+      if (runId !== currentRunId) return;
+      finishRun();
+    },
+  })
+    .then((handle) => {
+      if (runId !== currentRunId) {
+        handle.abort();
         return;
       }
+      streamRef = handle;
+    })
+    .catch((err) => {
+      if (runId !== currentRunId) return;
+      setState({ error: err instanceof Error ? err.message : t("errors.requestFailed") });
+      finishRun();
+    });
+}
 
-      // First message of a new conversation: transcript + question.
-      setMessages([{ role: "user", content: text }]);
-      try {
-        const transcript = await fetchTranscript(videoId);
-        if (runIdRef.current !== runId) return;
-        setTitle(transcript.title);
-        startRun(runId, (handlers) =>
-          streamCreateConversation(
-            videoId,
-            {
-              title: transcript.title,
-              question: text,
-              transcript: transcript.segments,
-            },
-            handlers
-          )
-        );
-      } catch (err) {
-        if (runIdRef.current !== runId) return;
-        setError(err instanceof Error ? err.message : t("errors.loadTranscript"));
-        setIsStreaming(false);
-      }
-    },
-    [videoId, isStreaming, stopActive, clearRunState, startRun]
+function resetChat() {
+  stopActive();
+  resetScrollAnchor();
+  streamingTokensRef = "";
+  streamingToolsRef = [];
+  conversationIdRef = null;
+  state = {
+    ...state,
+    messages: [],
+    streamingTokens: "",
+    streamingTools: [],
+    isStreaming: false,
+    error: null,
+    conversationId: null,
+    title: "",
+  };
+  emit();
+}
+
+function ensureVideo(videoId: string | null) {
+  if (state.videoId === videoId) return;
+  stopActive();
+  resetScrollAnchor();
+  streamingTokensRef = "";
+  streamingToolsRef = [];
+  conversationIdRef = null;
+  state = { ...EMPTY_STATE, videoId };
+  emit();
+}
+
+function cancel() {
+  stopActive();
+  const partial = streamingTokensRef;
+  const tools = streamingToolsRef;
+  streamingTokensRef = "";
+  streamingToolsRef = [];
+  state = {
+    ...state,
+    messages: appendAssistantMessage(partial, tools),
+    streamingTokens: "",
+    streamingTools: [],
+    isStreaming: false,
+  };
+  emit();
+}
+
+async function loadConversation(id: string) {
+  const videoId = state.videoId;
+  if (!videoId) return;
+  stopActive();
+  const currentRunId = runId;
+  clearRunState();
+  resetScrollAnchor();
+  try {
+    const conv = await api.getConversation(videoId, id);
+    if (runId !== currentRunId || state.videoId !== videoId) return;
+    conversationIdRef = conv.id;
+    state = {
+      ...state,
+      conversationId: conv.id,
+      title: conv.title,
+      messages: conv.messages.map((m) => ({
+        role: m.role,
+        content: m.content,
+        ...(m.tools && m.tools.length > 0 ? { tools: m.tools } : {}),
+      })),
+    };
+    emit();
+  } catch (err) {
+    if (runId !== currentRunId || state.videoId !== videoId) return;
+    setState({ error: err instanceof Error ? err.message : t("errors.loadConversation") });
+  }
+}
+
+async function summarize(presetId?: string) {
+  const videoId = state.videoId;
+  if (!videoId || state.isStreaming) return;
+  stopActive();
+  const currentRunId = runId;
+  clearRunState();
+  resetScrollAnchor();
+  conversationIdRef = null;
+  state = {
+    ...state,
+    messages: [],
+    conversationId: null,
+    title: "",
+    isStreaming: true,
+  };
+  emit();
+
+  try {
+    const transcript = await fetchTranscript(videoId);
+    if (runId !== currentRunId || state.videoId !== videoId) return;
+    setState({ title: transcript.title });
+    startRun(currentRunId, (handlers) =>
+      streamCreateConversation(
+        videoId,
+        {
+          title: transcript.title,
+          presetId: presetId || undefined,
+          transcript: transcript.segments,
+        },
+        handlers
+      )
+    );
+  } catch (err) {
+    if (runId !== currentRunId || state.videoId !== videoId) return;
+    setState({
+      error: err instanceof Error ? err.message : t("errors.loadTranscript"),
+      isStreaming: false,
+    });
+  }
+}
+
+async function ask(question: string) {
+  const videoId = state.videoId;
+  const text = question.trim();
+  if (!videoId || !text || state.isStreaming) return;
+
+  const activeId = conversationIdRef;
+  stopActive();
+  const currentRunId = runId;
+  clearRunState();
+  setState({ isStreaming: true });
+
+  if (activeId) {
+    setState({ messages: [...state.messages, { role: "user", content: text }] });
+    startRun(currentRunId, (handlers) => streamPostMessage(videoId, activeId, text, handlers));
+    return;
+  }
+
+  // First message of a new conversation: transcript + question.
+  resetScrollAnchor();
+  setState({ messages: [{ role: "user", content: text }] });
+  try {
+    const transcript = await fetchTranscript(videoId);
+    if (runId !== currentRunId || state.videoId !== videoId) return;
+    setState({ title: transcript.title });
+    startRun(currentRunId, (handlers) =>
+      streamCreateConversation(
+        videoId,
+        {
+          title: transcript.title,
+          question: text,
+          transcript: transcript.segments,
+        },
+        handlers
+      )
+    );
+  } catch (err) {
+    if (runId !== currentRunId || state.videoId !== videoId) return;
+    setState({
+      error: err instanceof Error ? err.message : t("errors.loadTranscript"),
+      isStreaming: false,
+    });
+  }
+}
+
+export function useChat(videoId: string | null) {
+  const snapshot = useSyncExternalStore(
+    subscribe,
+    () => (state.videoId === videoId ? state : EMPTY_STATE),
+    () => EMPTY_STATE
   );
 
+  useEffect(() => {
+    ensureVideo(videoId);
+  }, [videoId]);
+
   return {
-    messages,
-    streamingTokens,
-    streamingTools,
-    isStreaming,
-    error,
-    conversationId,
-    title,
+    ...snapshot,
     summarize,
     ask,
     cancel,
-    reset,
+    reset: resetChat,
     loadConversation,
   };
 }

@@ -6,10 +6,9 @@ import { useYouTubeNavigation } from "../hooks/useYouTubeNavigation";
 import { useYouTubePlayer } from "../hooks/useYouTubePlayer";
 import { useChat } from "../hooks/useChat";
 import { useConversations } from "../hooks/useConversations";
-import { api } from "@shared/api/client";
-import type { Preset } from "@shared/api/types";
+import { usePresets } from "../hooks/usePresets";
+import { openFocusMode } from "../focusMode";
 import { t, useI18n } from "@shared/i18n";
-
 const css = `
 .resensa-panel {
   width: 100%;
@@ -81,54 +80,11 @@ export function ExtensionPanel() {
   const { seekTo } = useYouTubePlayer();
   const convs = useConversations(videoId);
 
-  const [presets, setPresets] = useState<Preset[]>([]);
-  const [defaultPresetId, setDefaultPresetId] = useState<string>("");
+  const { presets, defaultPresetId } = usePresets(videoId);
   const [input, setInput] = useState("");
   const chatInputRef = useRef<ChatInputHandle>(null);
 
-  const chat = useChat(videoId, convs.refetch);
-
-  useEffect(() => {
-    let cancelled = false;
-    let retryTimer: number | undefined;
-    let inFlight = false;
-
-    const load = () => {
-      if (cancelled || inFlight) return;
-      inFlight = true;
-      api
-        .getPresets()
-        .then((res) => {
-          if (cancelled) return;
-          setPresets(res.presets ?? []);
-          setDefaultPresetId(res.defaultPresetId ?? "");
-        })
-        .catch(() => {
-          if (cancelled) return;
-          // Program may not be running yet: keep the last known presets and retry.
-          retryTimer = window.setTimeout(load, 2500);
-        })
-        .finally(() => {
-          inFlight = false;
-        });
-    };
-
-    const onFocus = () => {
-      if (document.visibilityState !== "visible") return;
-      window.clearTimeout(retryTimer);
-      load();
-    };
-
-    load();
-    window.addEventListener("focus", onFocus);
-    document.addEventListener("visibilitychange", onFocus);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(retryTimer);
-      window.removeEventListener("focus", onFocus);
-      document.removeEventListener("visibilitychange", onFocus);
-    };
-  }, [videoId]);
+  const chat = useChat(videoId);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -159,6 +115,7 @@ export function ExtensionPanel() {
   const handleNewChat = useCallback(() => {
     chat.reset();
     setInput("");
+    setTimeout(() => chatInputRef.current?.focus(), 0);
   }, [chat]);
 
   const handleSelectConversation = useCallback(
@@ -215,6 +172,7 @@ export function ExtensionPanel() {
           onDeleteConversation={handleDeleteConversation}
           showNewChatButton={chat.messages.length > 0}
           currentVideoId={videoId}
+          onFocusMode={() => openFocusMode(videoId, chat.conversationId)}
         />
         <div className="resensa-chat-card">
           <div className={`resensa-chat-area${showChatArea ? " open" : ""}`}>

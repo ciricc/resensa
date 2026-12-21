@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 
-function extractVideoId(): string | null {
+export function extractVideoId(): string | null {
   const url = new URL(window.location.href);
   // Standard watch page
   if (url.pathname === "/watch") {
