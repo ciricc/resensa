@@ -240,45 +240,133 @@ function pickTrack(tracks: CaptionTrack[], preferredLang: string): CaptionTrack 
   return byLang(manual) ?? manual[0] ?? byLang(asr) ?? asr[0] ?? tracks[0];
 }
 
-async function fetchTranscriptViaPanel(html: string, videoId: string): Promise<TranscriptSegment[]> {
-  const context = extractObjectAfter(html, '"INNERTUBE_CONTEXT"') as
-    | { client?: { clientVersion?: string } }
-    | null;
-  if (!context) return [];
+const DEFAULT_CLIENT_VERSION = "2.20250101.00.00";
 
-  let params: string | null = videoId.length === 11 ? buildTranscriptPanelParams(videoId) : null;
-  if (!params) {
-    const initialData = extractObjectAfter(html, "ytInitialData =");
-    if (initialData) params = findTranscriptPanelParams(initialData);
+function buildWebContext(clientVersion = DEFAULT_CLIENT_VERSION): Record<string, unknown> {
+  return {
+    client: {
+      clientName: "WEB",
+      clientVersion,
+      hl: "en",
+      gl: "US",
+    },
+  };
+}
+
+function extractClientVersionFromText(text: string): string | undefined {
+  const m = text.match(/"INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)"/);
+  return m?.[1];
+}
+
+function readLiveContext(): Record<string, unknown> | null {
+  try {
+    return extractObjectAfter(
+      document.documentElement.innerHTML,
+      '"INNERTUBE_CONTEXT"'
+    ) as Record<string, unknown> | null;
+  } catch {
+    return null;
   }
-  if (!params) {
-    const initialData = extractObjectAfter(html, "ytInitialData");
+}
+
+function readLivePlayer(): Record<string, unknown> | null {
+  try {
+    return extractPlayerResponse(document.documentElement.innerHTML);
+  } catch {
+    return null;
+  }
+}
+
+async function callGetPanel(
+  context: Record<string, unknown>,
+  params: string
+): Promise<Record<string, unknown> | null> {
+  const client = (context as { client?: { clientVersion?: string } }).client;
+  const version = client?.clientVersion || DEFAULT_CLIENT_VERSION;
+  try {
+    const res = await fetch("/youtubei/v1/get_panel?prettyPrint=false", {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Youtube-Client-Name": "1",
+        "X-Youtube-Client-Version": version,
+      },
+      body: JSON.stringify({
+        context,
+        panelId: "PAmodern_transcript_view",
+        params,
+      }),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchPlayerViaApi(videoId: string): Promise<Record<string, unknown> | null> {
+  try {
+    const version = DEFAULT_CLIENT_VERSION;
+    const res = await fetch("/youtubei/v1/player?prettyPrint=false", {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Youtube-Client-Name": "1",
+        "X-Youtube-Client-Version": version,
+      },
+      body: JSON.stringify({ context: buildWebContext(version), videoId }),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchTranscriptViaPanel(html: string, videoId: string): Promise<TranscriptSegment[]> {
+  let params: string | null = /^[A-Za-z0-9_-]{11}$/.test(videoId)
+    ? buildTranscriptPanelParams(videoId)
+    : null;
+  if (!params && html) {
+    const initialData =
+      extractObjectAfter(html, "ytInitialData =") ?? extractObjectAfter(html, "ytInitialData");
     if (initialData) params = findTranscriptPanelParams(initialData);
   }
   if (!params) return [];
 
-  const res = await fetch("/youtubei/v1/get_panel?prettyPrint=false", {
-    method: "POST",
-    credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Youtube-Client-Name": "1",
-      "X-Youtube-Client-Version": context.client?.clientVersion ?? "",
-    },
-    body: JSON.stringify({
-      context,
-      panelId: "PAmodern_transcript_view",
-      params,
-    }),
-  });
-  if (!res.ok) return [];
-  const data = await res.json();
-  const items: Array<{ timestamp: string; text: string }> = [];
-  collectTranscriptItems(data, items);
-  return items.map((item) => ({
-    startMs: parseClockToMs(item.timestamp),
-    text: item.text,
-  }));
+  // Prefer the page context when available, but never depend on the watch
+  // HTML: newer YouTube shells may omit it, so fall back to a minimal WEB
+  // context (InnerTube accepts it without an API key).
+  const htmlContext = html
+    ? (extractObjectAfter(html, '"INNERTUBE_CONTEXT"') as Record<string, unknown> | null)
+    : null;
+  const liveContext = htmlContext ? null : readLiveContext();
+  const version = extractClientVersionFromText(html) ?? DEFAULT_CLIENT_VERSION;
+
+  const contexts: Array<Record<string, unknown>> = [];
+  for (const ctx of [htmlContext, liveContext]) {
+    if (ctx && typeof ctx === "object" && (ctx as { client?: unknown }).client) contexts.push(ctx);
+  }
+  contexts.push(buildWebContext(version));
+
+  const tried = new Set<string>();
+  for (const context of contexts) {
+    const key = JSON.stringify(context);
+    if (tried.has(key)) continue;
+    tried.add(key);
+    const data = await callGetPanel(context, params);
+    if (!data) continue;
+    const items: Array<{ timestamp: string; text: string }> = [];
+    collectTranscriptItems(data, items);
+    const segments = items.map((item) => ({
+      startMs: parseClockToMs(item.timestamp),
+      text: item.text,
+    }));
+    if (segments.length > 0) return segments;
+  }
+  return [];
 }
 
 export async function fetchTranscript(videoId: string): Promise<Transcript> {
@@ -286,23 +374,33 @@ export async function fetchTranscript(videoId: string): Promise<Transcript> {
     throw new Error(t("errors.invalidVideoId"));
   }
   const watchUrl = `/watch?v=${encodeURIComponent(videoId)}&hl=en`;
-  const pageRes = await fetch(watchUrl, { credentials: "include" });
-  if (!pageRes.ok) {
-    throw new Error(t("errors.youtubeHttp", { status: pageRes.status }));
+  let html = "";
+  let httpStatus: number | null = null;
+  try {
+    const pageRes = await fetch(watchUrl, { credentials: "include" });
+    if (pageRes.ok) html = await pageRes.text();
+    else httpStatus = pageRes.status;
+  } catch {
+    // The panel API below can still work without the watch HTML.
   }
-  const html = await pageRes.text();
-  const player = extractPlayerResponse(html);
+
+  let player = html ? extractPlayerResponse(html) : null;
+  if (!player) player = readLivePlayer();
+
   const videoDetails = (player?.videoDetails ?? {}) as {
     title?: string;
     defaultAudioLanguage?: string;
   };
-  const title =
-    videoDetails.title?.trim() || extractTitleFromHtml(html) || `YouTube video ${videoId}`;
 
   // 1) Modern transcript panel (InnerTube get_panel) — works without PoToken.
   try {
     const panelSegments = await fetchTranscriptViaPanel(html, videoId);
     if (panelSegments.length > 0) {
+      const title =
+        videoDetails.title?.trim() ||
+        extractTitleFromHtml(html) ||
+        document.title.replace(/\s*-\s*YouTube$/, "").trim() ||
+        `YouTube video ${videoId}`;
       return {
         title,
         language: videoDetails.defaultAudioLanguage ?? "",
@@ -314,11 +412,30 @@ export async function fetchTranscript(videoId: string): Promise<Transcript> {
   }
 
   // 2) Legacy timedtext captionTracks fallback.
-  const captions = (player?.captions ?? {}) as {
-    playerCaptionsTracklistRenderer?: { captionTracks?: CaptionTrack[] };
-  };
-  const tracks =
-    captions.playerCaptionsTracklistRenderer?.captionTracks ?? ([] as CaptionTrack[]);
+  let tracks =
+    ((player?.captions ?? {}) as {
+      playerCaptionsTracklistRenderer?: { captionTracks?: CaptionTrack[] };
+    }).playerCaptionsTracklistRenderer?.captionTracks ?? ([] as CaptionTrack[]);
+  if (tracks.length === 0) {
+    const apiPlayer = await fetchPlayerViaApi(videoId);
+    if (apiPlayer) {
+      if (!videoDetails.title) {
+        const details = (apiPlayer.videoDetails ?? {}) as { title?: string; defaultAudioLanguage?: string };
+        videoDetails.title = details.title;
+        videoDetails.defaultAudioLanguage = details.defaultAudioLanguage;
+      }
+      tracks =
+        ((apiPlayer.captions ?? {}) as {
+          playerCaptionsTracklistRenderer?: { captionTracks?: CaptionTrack[] };
+        }).playerCaptionsTracklistRenderer?.captionTracks ?? [];
+    }
+  }
+
+  const title =
+    videoDetails.title?.trim() ||
+    extractTitleFromHtml(html) ||
+    document.title.replace(/\s*-\s*YouTube$/, "").trim() ||
+    `YouTube video ${videoId}`;
   const track = pickTrack(tracks, videoDetails.defaultAudioLanguage ?? "");
   if (track && track.baseUrl) {
     try {
@@ -341,5 +458,15 @@ export async function fetchTranscript(videoId: string): Promise<Transcript> {
     }
   }
 
+  console.warn("[resensa] transcript unavailable", {
+    httpStatus,
+    htmlLength: html.length,
+    hasPlayer: !!player,
+    tracks: tracks.length,
+  });
+
+  if (httpStatus !== null) {
+    throw new Error(t("errors.youtubeHttp", { status: httpStatus }));
+  }
   throw new Error(t("errors.noCaptions"));
 }
